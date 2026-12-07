@@ -317,29 +317,44 @@ function makeHarness(options = {}) {
     modeFor(scope) {
       return scope?.presentation === 'ptc' ? 'ptc' : 'native';
     },
-    async execute(exec) {
+    async execute(input) {
       counts.execute += 1;
+      const isBatch = Array.isArray(input?.calls);
+      const call = isBatch ? input.calls[0] : input;
+      const parsedArgs = isBatch && typeof call?.arguments === 'string' ? JSON.parse(call.arguments) : call?.arguments;
+      const exec = {
+        callId: call?.callId ?? call?.id ?? 'call-1',
+        name: call?.name,
+        arguments: parsedArgs,
+        signal: input?.signal,
+        ...(input && 'agent' in input ? { agent: input.agent } : {}),
+      };
       seen.exec.push(exec);
       seen.executeAgent.push(exec.agent);
       if (executeThrows) throw new Error('the registry itself failed');
       const definition = definitions.get(exec.name);
+      let result;
       if (definition === undefined) {
-        return {
+        result = {
           content: [{ type: 'text', text: `Error: unknown tool "${exec.name}"` }],
           isError: true,
           error: { message: `unknown tool "${exec.name}"`, info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } },
         };
+      } else {
+        try {
+          const value = await definition.execute(exec.arguments, exec);
+          result = { content: [{ type: 'text', text: 'ok' }], isError: false, value };
+        } catch (error) {
+          result = {
+            content: [{ type: 'text', text: `Error: ${error?.message ?? error}` }],
+            isError: true,
+            error: { message: String(error?.message ?? error), info: { name: 'Error', code: 'TOOL_ERROR' } },
+          };
+        }
       }
-      try {
-        const value = await definition.execute(exec.arguments, exec);
-        return { content: [{ type: 'text', text: 'ok' }], isError: false, value };
-      } catch (error) {
-        return {
-          content: [{ type: 'text', text: `Error: ${error?.message ?? error}` }],
-          isError: true,
-          error: { message: String(error?.message ?? error), info: { name: 'Error', code: 'TOOL_ERROR' } },
-        };
-      }
+      return isBatch
+        ? { results: [{ callId: call.id ?? exec.callId, result }], additionalContexts: [], concluded: false }
+        : result;
     },
   };
   if (!withSchemas) delete toolsService.schemas;
@@ -2051,7 +2066,7 @@ console.log('# tool-only invocation — the run is unreachable except through a 
     // component's declared presence tool — so "a judge is reachable" and "the judge was asked" are
     // one fact, and there is no second way in.
     presence.AGENT_API_PRESENCE_TOOL === componentModule.TOOL_SEND &&
-      (memorylabComponentSource.match(/tools\.execute\(/g) || []).length === 1 &&
+      (memorylabComponentSource.match(/executeOne\(\s*tools\b/g) || []).length === 1 &&
       memorylabComponentSource.includes('export const JUDGEMENT_TOOL = AGENT_API_PRESENCE_TOOL;') &&
       memorylabComponentSource.includes('name: JUDGEMENT_TOOL,') &&
       // A CALL, not the word: the component's own doc comment says "there is no second entry
@@ -2793,6 +2808,74 @@ check(
   JSON.stringify(paneProcess.result.not_dispatchable),
 );
 catalogPane.dispose();
+
+console.log('');
+console.log('# DSH 0.2.3+ getAll-only / PTC / ToolRegistryUnavailableError compatibility');
+{
+  const dsh023Defs = new Map([
+    ['memory_lab_probe', { name: 'memory_lab_probe', description: 'memory probe', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) }],
+    ['run_code', { name: 'run_code', description: 'ptc runner', parameters: { type: 'object', properties: { code: { type: 'string' } } }, execute: async () => ({ ok: true }) }],
+  ]);
+  const dsh023ScopeSeen = [];
+  const dsh023Registry = {
+    register(def) { dsh023Defs.set(def.name, def); return () => dsh023Defs.delete(def.name); },
+    get(name, scope) {
+      if (scope?.unavailable) {
+        const err = new Error('no tool registry root for scope');
+        err.code = 'TOOL_REGISTRY_UNAVAILABLE';
+        throw err;
+      }
+      return dsh023Defs.get(name);
+    },
+    getAll(scope) {
+      dsh023ScopeSeen.push(scope);
+      if (scope === ptcAgent) return [dsh023Defs.get('run_code')];
+      if (scope?.unavailable) {
+        const err = new Error('no tool registry root for scope');
+        err.code = 'TOOL_REGISTRY_UNAVAILABLE';
+        throw err;
+      }
+      return [...dsh023Defs.values()];
+    },
+    async execute(batch) {
+      const call = batch.calls[0];
+      const def = dsh023Defs.get(call.name);
+      const args = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments;
+      const val = def ? await def.execute(args, batch) : { ok: false };
+      return { results: [{ callId: call.id, result: { content: [{ type: 'text', text: 'ok' }], isError: false, value: val } }], additionalContexts: [], concluded: false };
+    },
+  };
+  const dsh023Llm = {
+    listModels: () => [{ id: 'mock-m', provider: 'mock' }],
+    stream() {
+      const chunks = turn({ text: 'done-023', reason: { kind: 'stop' } });
+      return (async function* () {
+        for (const chunk of chunks) yield chunk;
+      })();
+    },
+  };
+  const dsh023Core = { root: () => tempRoot, model: () => ({ provider: 'mock', model: 'mock-m' }) };
+  const dsh023Web = { register() { return () => {}; }, tapIndex() { return () => {}; } };
+  const dsh023Harness = {
+    ctx: {
+      tools: dsh023Registry,
+      webServer: dsh023Web,
+      get(key) {
+        if (key === mod.DEFAULT_CORE_SERVICE) return dsh023Core;
+        return ({ tools: dsh023Registry, llm: dsh023Llm, webServer: dsh023Web })[key];
+      },
+      effect(fn) { return fn(); },
+      logger: { warn() {}, info() {}, debug() {} },
+    },
+  };
+  mod.apply(dsh023Harness.ctx, { root: tempRoot });
+  const ptcCat = await dsh023Defs.get('agent_api_catalog').execute({ detail: 'names' }, { agent: ptcAgent });
+  const unavailableCat = await dsh023Defs.get('agent_api_catalog').execute({ detail: 'names' }, { agent: { unavailable: true } });
+  const run023 = await dsh023Defs.get('agent_api_send').execute({ prompt: 'test dsh 0.2.3 getAll' }, { agent: ptcAgent });
+  check('DSH 0.2.3 getAll-only registry detects PTC mode from [run_code]', ptcCat.exit === 0 && ptcCat.result.presentation === 'ptc' && ptcCat.result.dispatch === 'process');
+  check('DSH 0.2.3 ToolRegistryUnavailableError degrades gracefully without crashing catalog', unavailableCat.exit === 0 && unavailableCat.result.total === 0);
+  check('DSH 0.2.3 agent_api_send succeeds without schemas() or modeFor()', run023.exit === 0 && run023.result?.output === 'done-023' && dsh023ScopeSeen.length > 0, JSON.stringify({ exit: run023.exit, result: run023.result, error: run023.error }));
+}
 
 /* ============================================================== the live store === */
 

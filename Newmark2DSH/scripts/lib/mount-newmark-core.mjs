@@ -174,10 +174,14 @@ export async function mountCore(options = {}) {
       return tools.get(name);
     },
     /**
-     * The catalog projection, which `agent-api` probes before it will drive a run: a registry
-     * with `get` and no `schemas()` answers `tools_unavailable` for every run, so a mount that
-     * omitted it could not tell "the run was refused for a real reason" from "this harness has no
-     * registry". Same shape the real service returns.
+     * DSH 0.2.3+ scope-aware catalog listing (`getAll(scope)`).
+     */
+    getAll(scope) {
+      void scope;
+      return [...tools.values()];
+    },
+    /**
+     * Legacy catalog projection kept for test compatibility alongside `getAll`.
      */
     schemas() {
       return [...tools.values()].map((definition) => ({

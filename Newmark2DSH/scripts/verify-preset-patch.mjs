@@ -566,6 +566,7 @@ if (host === null) {
   const ptcAskers = presets.filter((preset) =>
     presetRows(preset.row?.config?.plugins).some(
       (row) =>
+        row.name === '@deepseek-ai/dsh-tool-registry-ptc' ||
         row.name === '@deepseek-ai/dsh-tool-executor-ptc' ||
         (row.name === '@deepseek-ai/dsh-agent-tool-presentation' && row.config?.mode === 'ptc'),
     ),

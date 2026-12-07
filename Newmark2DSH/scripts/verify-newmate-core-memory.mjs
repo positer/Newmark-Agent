@@ -172,10 +172,9 @@ const ctx = {
   logger: { warn() {}, error() {} },
 };
 row.apply(ctx, { root: rowRoot });
-const mounted = globalThis[Symbol.for('newmark.newmate.privateTools')] || {};
-check('the mounted row publishes the core-memory tool PRIVATELY', mounted[CORE_MEMORY_TOOL_NAME]?.name === CORE_MEMORY_TOOL_NAME);
-check('and does NOT register it in the shared tool registry, so no DSH catalog lists it', !registered.has(CORE_MEMORY_TOOL_NAME));
-check('the mounted tool refuses a caller that is not a NewMate run', mounted[CORE_MEMORY_TOOL_NAME].execute({ action: 'read' }).code === 'core_memory_outside_newmate');
+const mounted = services.newMate.memoryContext();
+check('the mounted row supplies the private core-memory schema to NewMate', mounted.tools.some(({ name }) => name === CORE_MEMORY_TOOL_NAME));
+check('the shared registry cannot address the private core-memory definition', !registered.has(CORE_MEMORY_TOOL_NAME));
 for (const dispose of disposers.reverse()) { try { dispose(); } catch { /* a gate's teardown must not mask its verdict */ } }
 
 /* ------------------------------------------------------ and the persona says so --- */

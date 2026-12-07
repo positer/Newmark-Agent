@@ -516,7 +516,7 @@ try {
 const indexSource = fs.readFileSync(new URL('../packages/newmark-core/components/newmate/index.js', import.meta.url), 'utf8');
 check('wiring: 挂载后会 resume()，重启/更新无需重新扫码', indexSource.includes('wechat.resume()'), 'index.js');
 check('wiring: 释放时会 stop()，不再留下野循环', indexSource.includes('wechat.stop()'), 'index.js');
-check('wiring: GET 负载暴露 wechat 状态', indexSource.includes('wechat:wechat.status()'), 'index.js');
+check('wiring: GET 负载暴露 wechat 状态', /wechat:\s*wechat\.status\(\)/.test(indexSource), 'index.js');
 check('wiring: 两个动作都接上', indexSource.includes("case 'wechat-connect'") && indexSource.includes("case 'wechat-logout'"), 'index.js');
 
 
@@ -565,6 +565,12 @@ check('tool: 用户发起的轮次拿得到它', newMateRunTools({ automatic: fa
     check('report: 多行汇报压成单段（微信气泡不为排版服务）', sentText.length > 0 && !sentText.includes('\n'), JSON.stringify(sentText).slice(0, 160));
     const dup = await reporter.sendText({ text: '定时项跑完了：\n\n今天的实验记录已归档，需要你确认周末的排期。' });
     check('report: 十分钟内一模一样的内容被拒（重复不是新闻）', dup.ok === false && dup.code === 'duplicate_report' && sentBodies.length === 1);
+    const competing = await Promise.all([
+      reporter.sendText({ text: '并发验收结果' }),
+      reporter.sendText({ text: '并发验收结果' }),
+    ]);
+    check('report: 网络请求在途时同文并发仍只发送一次', competing.filter(x => x.ok).length === 1
+      && competing.some(x => x.code === 'duplicate_report') && sentBodies.length === 2);
     const tooLong = await reporter.sendText({ text: '长'.repeat(900) });
     check('report: 超过 800 字被具名拒绝，并说明细节该留在页面', tooLong.ok === false && tooLong.code === 'text_too_long' && tooLong.limit === 800);
     const empty = await reporter.sendText({ text: '   ' });
@@ -583,8 +589,8 @@ check('tool: 用户发起的轮次拿得到它', newMateRunTools({ automatic: fa
   check('report: 名字进入 NewMate 运行工具组', NEWMATE_RUN_TOOLS.includes('newmate_wechat_send_text'));
   check('report: 自动检查轮次也拿得到它（用户要求「积极汇报」，自主轮次不能失效）', newMateRunTools({ automatic: true }).includes('newmate_wechat_send_text'));
   const personaSource = fs.readFileSync(new URL('../packages/newmark-core/components/newmate/lib/persona.js', import.meta.url), 'utf8');
-  check('persona: 明确写出什么时候汇报、以及没有事就不要发', personaSource.includes('newmate_wechat_send_text') && personaSource.includes('没有事就不要发'));
-  check('tool: 作为私有工具注册（NewMate 的声音说 NewMate 的事），不进共享注册表', indexSource.includes("name: 'newmate_wechat_send_text'") && !indexSource.includes('ctx.tools.register({ name: \'newmate_wechat_send_text\''));
+  check('persona: 通信工具族由模型在有已确认结果时主动调用', personaSource.includes('通信工具族') && personaSource.includes('没有事就不要发'));
+  check('tool: 文本汇报由通信工具族提供且不进共享注册表', indexSource.includes('createCommunicationFamily(') && !indexSource.includes('ctx.tools.register({ name: \'newmate_wechat_send_text\''));
 }
 
 const passed = checks.filter((entry) => entry.pass).length;

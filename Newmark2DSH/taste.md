@@ -1,5 +1,42 @@
 # Newmark2DSH taste
 
+## 2026-12-08 可配置通信工具
+
+- 主动外发使用显式模型工具调用和可核对回执。固定路由参数归配置，按同一份 schema 校验模型输入；配置变动后已投影的旧定义停止执行。
+- 空闲维护、pretoken 检查、桌宠通知和 ClawBot 原有回传各自遵循对应触发条件。并发发送在请求出网前预留去重和限流名额。
+
+## 2026-12-08 NewMate 的空闲更新与模型预算
+
+- 从实际可执行的 DSH 作用域投影通用工具。私有工具绑定挂载实例和单次受信调用，主动轮继续使用限定工具。
+- pretoken 以原文件内容和显式参数为准，检查输出有界。空闲模型生成只更新短句列表，前台任务可取消。
+- 压缩以模型实际组合窗口和提供方计量为准。稳定的系统提示、工具声明和已转换历史只在上下文换代时按需重建。
+
+## 2026-12-08 0.3.98 发送热路径延迟归因（别让 2.3 MB 监控快照拖慢每一次按键与发消息）
+
+- **高频小状态与低频大快照绝不能放在同一份 `fsyncSync` JSON 里**：`watch.snapshots`（7 个工作区的文件 mtime 字典，实测 `2.32 MB`）只每 30 分钟变动一次，放在 `state.json` 里却会拖慢每秒钟的 `chat`、`attention`、`presence` 和 2 秒轮询，导致每次发送做 3 次全量写盘 + 2 次读盘（**333 ms**）、每次轮询读 4 遍（**186 ms**）；拆进 `watch-snapshots.json`（紧凑序列化）并给 `durableState` 加 `(mtimeMs, size)` 校验缓存后，`state.json` 缩小 **81.9%**，`chat` 落盘合并为单次写入（**19.85 ms**），轮询降至 **2.15 ms**。
+- **输入草稿态（`attention`）的依赖只能是布尔值 `hasDraft`，不能是原文 `text`**：依赖 `text` 会让用户每停顿 250 ms 就打一次后端 `POST + fsyncSync`。
+
+## 2026-12-08 0.3.98 本地实机暴露的两条运行边界
+
+- **DSH 0.2.3 的 `tools.execute(input)` 必传真 `AbortSignal`，本地安装重打同名 `.tgz` 时必须核对逐文件 SHA-256**：DSH `0.2.3-alpha.4` 的 `executeToolBatch` 会在 `runGroup` 解引用 `signal.aborted`——mock 桩通常不读 `signal` 所以离线全绿，实机点一次没有 `signal` 的 HTTP「刷新」就会在包内 `ToolBatchExecutionError` 处立即失败；`executeOne` 必须把 `signal ?? new AbortController().signal` 当成协议兜底，并把 `error.cause.message` 拼回异常文案，否则批错会把真因藏住。另：`pnpm install --force` 对同路径本地 `.tgz` 仍可能复用旧缓存，改包重测必须先删 `node_modules` 目标目录并清 store，再以逐文件 SHA-256 归零作安装判据。
+- **状态迁移守卫必须检查目标结构不变量，不能只看单一版本号字段**：实机 `state.json` 在混合版本运行后可能已经带着 `schema: 3` 却仍残余多条/归档 `threads` 与非 `default` 的 `activeThreadId`；仅写 `schema !== 3` 会跳过修复，必须用幂等的结构检查函数 `needsUnifiedNormalization` 统一兜底。
+
+## 2026-12-08 衡量并优化三层记忆的上下文拉回率
+
+- **先建固定基线再改算法，否则「感觉更准」不可核对**：七场景合成+端到端基准先把真实漏洞摊开（S1 丢头部 4 个锚点、S2 指代问丢全部 Tier-3 RAG、S3 冗长单文档挤死另两个主题、S4 丢工具参数与 Tier-3、S5 过期行挤掉活跃短期记忆、S6 退化摘要全丢锚点），基线 **23/42（54.8%）**；改完同脚本复跑直接量化为 **42/42（100%）**。
+- **「纯尾部截断」与「纯新近排序」都会系统性杀死早期关键约束**：扫掠转写必须保留「头（初始约束）+ 高信号中段（路径/错误码/端口/日期）+ 尾（当前进度）」；短期记忆 48k 上限内必须先保未过期活跃条目、再填已过期历史。
+- **RAG 多主题召回与高精度零误召缺一不可**：仅加停用词降权还不够，如果查询恰好包含语料里的日常词（例如「今天」匹配多篇日常记录）且无其它命中，「score > 0」照样制造误召；RAG 模式下「当查询含非停用词时，候选至少命中一个非停用词」能把无关闲聊的误召压回 **0%**，同时不破坏原有 lookup 与 `WEAK_MATCH_FLOOR=0.35` 契约。
+- **JavaScript 正则的 `\b` 在中文边界失效**：`\b\d+\s*端口\b` 中的第二个 `\b` 落在汉字「口」与标点之间（两个 `\W`），永远不匹配；中文单位/关键词前后不要套 `\b`。
+
+## 2026-12-08 DSH 0.2.3 工具根兼容、统一时间线与三层记忆扫掠
+
+- **宿主移除兼容层时先查真 `app.asar`，不要只盯自己仓**：DSH `0.2.3-alpha.4` 把 `tools.schemas()` 与 `tools.modeFor()` 拿掉并引入 `ToolRegistryUnavailableError`；`PtcToolRegistry.getAll(agent)` 只返回 `run_code`。兼容层（`probeToolCatalog` / `safeGetTool` / `detectPresentation`）和预设补丁（`tool-registry-ptc` / `tool-document`）必须经真实 Electron 进程载入宿主 `@deepseek-ai/dsh-tools` 验证，而不只跑本地 mock 桩。
+- **工具暴露边界和私有工具保持稳定**：每轮聊天动态调 `ctx.tools.register` 不仅产生副作用，还会在新作用域隔离下触发重入风险；`newmate_ask` 等伴侣私有工具应静态挂进私有工具表，由 `agent-api` 按上下文收敛交付。
+- **「可滚动全量时间线 + 上下文纪元」比物理切分会话更诚实**：把面向用户的可见历史留在一条无损递增时间线里，而把喂给模型的窗口边界收进 `contextEpoch` + 全量三层记忆扫掠；既不丢任何记录，也不必维护只读历史页或容易丢上下文的 `compact_context`。
+- **启动/刷新必检结果族必须预留版本余量且零副作用**：用带版本号的检查族（`STARTUP_CHECK_FAMILY_VERSION` + 未知字段透传归一化）承接可信工作区文件变动清单等强制结果，并确保其只读核查（`inspectWorkspaces`）绝不改写主动监控累计器 `watch.acc`。
+- **独立周期触发不能借用阈值变量**：24/12/4h 强制主动对话如果写入 `nextAttemptAt`、`lastMessageAt` 或消费 `watch.acc`，就会挤压阈值触发空间或受 `typing` 阻塞误判；必须独立计时（`lastForcedAt`）与独立收尾，同时复用同一套静默与 `snoozeUntil` 开关。
+- **调度 `tick()` 不要在无事可做时白让渡微任务**：`await maybeAutoRefreshContext()` 在不接近上限时也先让出一次微任务，会让紧接在 `chat()` 抢占之后的 `running=true` 晚一个拍子才成立；先同步判预算阈值，真要扫掠再进入异步路径。
+
 ## 2026-12-07 长输入与宿主目录
 
 - 超长检索文本保留首尾线索，完整任务继续进入推理。实测经过宿主原生工具注册表和 Agent API 的模型请求边界。

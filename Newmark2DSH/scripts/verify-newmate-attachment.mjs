@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNewMate, NEWMATE_RUN_TOOLS, NEWMATE_REQUEST_TOOLS } from '../packages/newmark-core/components/newmate/component.js';
 import * as store from '../packages/newmark-core/components/newmate/lib/upload-store.js';
+import { hostTools } from './lib/host-call.mjs';
 import { createWechatChannel } from '../packages/newmark-core/components/newmate/lib/wechat-channel.js';
 import { createIlink, parseAesKey, decryptAesEcb, cdnDownloadUrl } from '../packages/newmark-core/components/newmate/lib/wechat-ilink.js';
 import { mountCore } from './lib/mount-newmark-core.mjs';
@@ -86,7 +87,7 @@ const makeMate = (mateRoot) => createNewMate({
   root: mateRoot,
   now: () => 1700000000000,
   agents: () => null,
-  tools: { execute: async (call) => { prompts.push(call.arguments.prompt); return { isError: false, value: { ok: true, result: { output: '收到' } } }; } },
+  tools: hostTools(async (call) => { prompts.push(call.arguments.prompt); return { isError: false, value: { ok: true, result: { output: '收到' } } }; }),
 });
 
 const gateRoot = path.join(tempBase, 'chat');
@@ -113,10 +114,9 @@ check('chat: 排队的第二条并入同一任务，两条原话都在', merged.
 check('chat: 并入的附件挂在同一任务上', (merged.attachments || []).length === 1 && merged.attachments[0].name === 'pending.txt', JSON.stringify((merged.attachments || []).map((a) => a.name)));
 
 const onlyFile = store.saveUpload({ root: gateRoot, name: '只有文件.txt', bytes: Buffer.from('x\n', 'utf8'), source: 'page' }).entry;
-const threadId = mate.createThread().id;
 const noWords = mate.chat('', undefined, undefined, [onlyFile]);
 check('chat: 只发文件不写字是合法的（手机拍一张图没有说话）', noWords.ok === true, JSON.stringify(noWords).slice(0, 160));
-check('chat: 只有附件时用文件名当新对话标题', mate.state().threads.find((t) => t.id === threadId).title.includes('只有文件'), mate.state().threads.find((t) => t.id === threadId).title);
+check('chat: 只有附件时在统一时间线保存用户附件消息', mate.state().messages.filter((m) => m.role === 'user').at(-1).attachments?.[0]?.name === '只有文件.txt');
 let refusedEmpty = false;
 try { mate.chat('   '); } catch { refusedEmpty = true; }
 check('chat: 空消息且没有附件仍然被拒', refusedEmpty);

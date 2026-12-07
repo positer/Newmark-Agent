@@ -324,9 +324,9 @@ try {
   row.apply(ctx, { root: routeRoot });
   const routeMate = coreService.newMate;
   check('the NewMate row mounts and publishes its kernel for the surfaces', Boolean(routeMate) && routes.has('/newmark-newmate'));
-  const priv = globalThis[Symbol.for('newmark.newmate.privateTools')] || {};
-  check('the mounted row publishes native search privately and does NOT register it globally', priv.newmate_search?.name === NEWMATE_SEARCH_TOOL && !registered.has(NEWMATE_SEARCH_TOOL));
-  check('the compaction tool is private too and absent from the global registry', priv.compact_context?.name === 'compact_context' && !registered.has('compact_context'));
+  const priv = new Set(routeMate.memoryContext().tools.map(({ name }) => name));
+  check('the mounted row publishes native search privately and does NOT register it globally', priv.has(NEWMATE_SEARCH_TOOL) && !registered.has(NEWMATE_SEARCH_TOOL));
+  check('the legacy compaction tool is absent while newmate_ask is private and absent from the global registry', !priv.has('compact_context') && !registered.has('compact_context') && priv.has('newmate_ask') && !registered.has('newmate_ask'));
   const asked = routeMate.chat('观察一下当前窗口。');
   check('the run reached the dispatch and is still in flight', await until(() => routeMate.loopStatus().running === true));
   const during = await callRoute(routes.get('/newmark-newmate'), 'GET');

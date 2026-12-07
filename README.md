@@ -17,6 +17,8 @@
 
 ## Newmark2DSH 插件
 
+NewMate 支持记忆驱动的桌宠问候短句、可热重载的 pretoken 检查与通信工具族，以及按模型窗口预算执行的长期对话衔接。
+
 桌面端可以把 **Newmark2DSH** 装进 DeepSeek Harness，让持久记忆、桌面自动化与私人秘书式陪伴进入 DSH 会话：
 
 | 组件 | 帮你完成什么 |

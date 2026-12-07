@@ -1,5 +1,13 @@
 # Newmark Agent Overview
 
+## 2026-12-08 NewMate 通信工具族
+
+- Newmark2DSH 将模型主动发送接入独立可热重载配置，内置 ClawBot 文本与文件，并支持以 JSON Schema 包装用户插件的发送工具。
+
+## 2026-12-08 NewMate 运行策略
+
+- Newmark2DSH 增加空闲记忆短句、按文件配置的 pretoken 检查、宿主通用与 NewMate 私有工具隔离，以及模型窗口约 80% 的三层记忆扫掠。运行路径和测试入口见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-07 NewMate 0.3.97 实测
 
 - 用当前安装的 DSH 0.2.3-alpha.4 原生工具注册表与实际 Agent API 跑到模型请求边界。模型流由本地脚本驱动，实测数据留在本机。

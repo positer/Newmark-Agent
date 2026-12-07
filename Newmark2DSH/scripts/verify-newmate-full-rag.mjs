@@ -15,6 +15,7 @@ const { ToolRuntime } = await import(dshModuleUrl('dsh-tools/lib/index.js'));
 const { NativeToolRegistry } = await import(dshModuleUrl('dsh-tool-registry-native/lib/index.js'));
 const { SystemPrompt } = await import(dshModuleUrl('dsh-system-prompt/lib/index.js'));
 const { LocalFileSystem } = await import(dshModuleUrl('dsh-fs-local/lib/index.js'));
+const hostFileTools = await import(dshModuleUrl('dsh-tool-fs/lib/index.js'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-full-rag-'));
 const lab = createMemoryLab({ root });
 const rag = lab.tools().find(({ name }) => name === 'memory_lab_query');
@@ -31,6 +32,14 @@ new SystemPrompt(context, {});
 new LocalFileSystem(context, { cwd: root, diffBasisMaxBytes: 8 * 1024 * 1024 });
 const tools = new ToolRuntime(context, {});
 tools.setRoot(new NativeToolRegistry());
+hostFileTools.apply(context, {
+  read: true, write: true, edit: true, applyPatch: true,
+  readLimit: 500, readMaxLineLength: 2000, readMaxBytes: 1024 * 1024, readStreamMinSize: 4096,
+});
+const hostGeneralTools = tools.getAll().map(({ name, parameters }) => ({ name, parameters }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+const hostGeneralNames = hostGeneralTools.map(({ name }) => name);
+assert.ok(hostGeneralNames.length > 0, 'the installed DSH file-tool plugin must be exposed');
 let store = live;
 tools.register({
   ...rag,
@@ -107,12 +116,16 @@ try {
   assert.ok(userPrompt(dispatched.at(-1)).includes('本轮长期记忆检索片段'),
     JSON.stringify(mate.memoryContext().longTermMemory));
   assert.ok(!dispatched.at(-1).system.includes('"tree":'));
+  const modelToolNames = dispatched.at(-1).tools.map(({ name }) => name);
+  assert.deepEqual(modelToolNames.filter(name => hostGeneralNames.includes(name)).sort(), hostGeneralNames);
+  assert.deepEqual(mate.memoryContext().generalTools.sort((a, b) => a.name.localeCompare(b.name)), hostGeneralTools);
   assert.deepEqual(fs.readFileSync(live.indexPath), before);
   report.live = {
     tags: Object.keys(rawTags).length, documents: labels.length,
     indexedChars: cold.value.scanned, verifiedSpans: hits.length,
     coldMs: cold.ms, warmMeanMs: Math.round(warm.ms / labels.length * 100) / 100,
     systemChars: dispatched.at(-1).system.length,
+    hostGeneralNames,
   };
 
   store = lab.store;

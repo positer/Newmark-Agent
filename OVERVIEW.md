@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-07 桌面 CU 兼容
+
+- `Newmark2DSH/packages/newmark-core/components/computeruse/index.js` 根据官方 CU 注册状态更新工具目录。在旧宿主或官方提供者未激活时提供原有 CU 与截图。切换时旧工具调用也按实时状态校验。
+
 
 ## 2026-12-07 DSH 官方 CU 与 MemoryLab RAG
 

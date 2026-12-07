@@ -268,6 +268,7 @@ export async function mountCore(options = {}) {
       label,
       chain,
       provided,
+      services: own,
       /**
        * A service handed in through `options.services` is readable BOTH ways the app reads one.
        *
@@ -331,6 +332,7 @@ export async function mountCore(options = {}) {
         if (own && provided.has(name)) return provided.get(name);
         for (const entry of chain) {
           if (entry.provided && entry.provided.has(name)) return entry.provided.get(name);
+          if (entry.services?.[name] !== undefined) return entry.services[name];
         }
         return undefined;
       },

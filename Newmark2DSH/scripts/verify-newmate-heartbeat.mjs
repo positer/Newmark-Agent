@@ -54,7 +54,7 @@ check('native memory is available before inference without a recall tool',calls.
 // must stay true is the contract - the required families are offered, nothing outside the group is,
 // and an unbound companion run is not offered newmate_task.
 const companionAllow=calls[0].arguments.tools.allow;
-check('companion inference permits bounded memory, reminder and the virtual desktop tool',['memory_lab_read','memory_lab_query','shortMemory_recall','newmate_todo_add','computer_use'].every(n=>companionAllow.includes(n))&&companionAllow.every(n=>NEWMATE_RUN_TOOLS.includes(n)));
+check('companion inference permits bounded memory, reminder and fallback desktop tools',['memory_lab_read','memory_lab_query','shortMemory_recall','newmate_todo_add','computer_use','screen_capture'].every(n=>companionAllow.includes(n))&&companionAllow.every(n=>NEWMATE_RUN_TOOLS.includes(n)));
 check('no shell, deletion, recursive Agent API or out-of-group tool in companion tool set',!calls[0].arguments.tools.allow.some(n=>/delete|shell|agent_api/.test(n))&&!calls[0].arguments.tools.allow.includes('run_code'));
 await mate.configure({companion:true});
 const file=path.join(root,'work.txt');fs.writeFileSync(file,'a');check('file metadata change measured',mate.measure(root,'work.txt').path===file);check('unchanged measurement is silent',mate.measure(root,'work.txt')===undefined);check('traversal filename refused',mate.measure(root,'../work.txt')===undefined);

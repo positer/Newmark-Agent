@@ -696,6 +696,31 @@ try {
     assert.deepEqual(fs.readFileSync(source.indexPath), before);
   });
 
+  check('RAG indexes full documents, refreshes edited files, and removes stale passages', () => {
+    const source = new MemoryLabStore(path.join(tmpRoot, 'full-rag'));
+    const { slug } = source.update(source.prepareUpdate({ name: 'Runbook', content: 'initial', tags: ['#deploy'] }));
+    const file = source.resolveComponentFile(source.read(slug).component);
+    const body = 'opening '.repeat(8200) + '\n\nzephyr-fallback\n\n' + 'bridge '.repeat(250) + '\n\nzephyr-fallback';
+    fs.writeFileSync(file, body);
+    const search = (query) => source.query({ query, mode: 'rag' });
+    const first = search('zephyr-fallback');
+    assert.equal(first.scanned, body.length);
+    assert.equal(first.budget.scanCapped, false);
+    assert.equal(first.matches.length, 2);
+    for (const { source: span, excerpt } of first.matches) {
+      assert.ok(span.start > 64000);
+      assert.equal(body.slice(span.start, span.end), excerpt);
+    }
+    assert.deepEqual(search('zephyr-fallback'), first);
+    fs.writeFileSync(file, body.replaceAll('zephyr-fallback', 'helios-fallback'));
+    assert.equal(search('zephyr').matches.length, 0);
+    assert.equal(search('helios-fallback').matches.length, 2);
+    fs.unlinkSync(file);
+    const missing = search('helios-fallback');
+    assert.deepEqual(missing.matches, []);
+    assert.deepEqual(missing.budget.missingCore, [slug]);
+  });
+
   check('11. query() reports matched field names and deduplicates by slug', () => {
     const matchStore = new MemoryLabStore(path.join(tmpRoot, 'matched'));
     const descriptionOnly = matchStore.update(

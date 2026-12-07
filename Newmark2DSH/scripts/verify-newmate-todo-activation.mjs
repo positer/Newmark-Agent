@@ -1,9 +1,10 @@
+import { hostTools } from './lib/host-call.mjs';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {createNewMate} from '../packages/newmark-core/components/newmate/component.js';
 import {newMateContext} from '../packages/newmark-core/lib/newmate-context.js';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'mate-todo-activation-'));let now=Date.parse('2026-10-13T10:00:00Z'),calls=0,checks=0,fail=false;
 let env={ready:true,readerFocused:false,busy:false,idleMs:120000};const notices=[];
-const make=()=>createNewMate({root,now:()=>now,agents:()=>null,environment:()=>env,onNotify:async m=>notices.push(m),tools:{execute:async call=>{calls++;assert.ok(newMateContext().tags);assert.ok(call.arguments.prompt.includes('用户预先安排的待办激活'));if(fail)throw Error('fixture provider failed');return{isError:false,value:{ok:true,result:{output:'已经结合你的计划整理好下一步：先确认会议材料。'}}};}}});
+const make=()=>createNewMate({root,now:()=>now,agents:()=>null,environment:()=>env,onNotify:async m=>notices.push(m),tools:hostTools(async call=>{calls++;assert.equal(newMateContext().longTermMemory.mode,'rag');assert.ok(call.arguments.prompt.includes('用户预先安排的待办激活'));if(fail)throw Error('fixture provider failed');return{isError:false,value:{ok:true,result:{output:'已经结合你的计划整理好下一步：先确认会议材料。'}}};})});
 let mate=make();await mate.configure({companion:true,initiative:false,quietStart:0,quietEnd:0});const check=(label,value)=>{assert.ok(value,label);console.log('ok '+(++checks)+' - '+label);};
 const add=()=>mate.todoAdd({activateAt:new Date(now+1000).toISOString(),content:'结合我的计划整理会前准备。'}).todo;
 let todo=add();check('new reminders default to conversation activation',todo.mode==='conversation');now+=2000;
@@ -48,7 +49,7 @@ const starveRoot=fs.mkdtempSync(path.join(os.tmpdir(),'mate-todo-starve-'));
 const starveFile=path.join(starveRoot,'newMate/state.json');
 const starveChange=fn=>{const s=JSON.parse(fs.readFileSync(starveFile));fn(s);fs.writeFileSync(starveFile,JSON.stringify(s));};
 let starveCalls=0;const goalPhase={value:null};
-const starve=createNewMate({root:starveRoot,now:()=>now,goals:()=>({get:()=>({phase:goalPhase.value})}),agents:()=>({get:()=>null,resume:async()=>null}),onNotify:async()=>{},tools:{execute:async()=>{starveCalls+=1;return{isError:false,value:{ok:true,result:{output:'已经接手这件事了。'}}};}}});
+const starve=createNewMate({root:starveRoot,now:()=>now,goals:()=>({get:()=>({phase:goalPhase.value})}),agents:()=>({get:()=>null,resume:async()=>null}),onNotify:async()=>{},tools:hostTools(async()=>{starveCalls+=1;return{isError:false,value:{ok:true,result:{output:'已经接手这件事了。'}}};})});
 await starve.configure({companion:true,initiative:false,quietStart:0,quietEnd:0});
 const starved=starve.todoAdd({activateAt:new Date(now+1000).toISOString(),content:'与暂停的宿主会话无关的激活。'}).todo;
 starveChange(s=>{s.tasks.push({id:'wake-paused',destination:'conv-paused',status:'pending',threadId:s.activeThreadId,prompt:'fixture'});});
@@ -59,7 +60,7 @@ starve.stop();
 // B. a full task queue must be named, and must not hold the reminder behind it
 const capRoot=fs.mkdtempSync(path.join(os.tmpdir(),'mate-todo-capacity-'));
 const capFile=path.join(capRoot,'newMate/state.json');
-const cap=createNewMate({root:capRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:{execute:async()=>({isError:false,value:{ok:true,result:{output:'ok'}}})}});
+const cap=createNewMate({root:capRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:hostTools(async()=>({isError:false,value:{ok:true,result:{output:'ok'}}}))});
 await cap.configure({companion:true,initiative:false,quietStart:0,quietEnd:0});
 const capConv=cap.todoAdd({activateAt:new Date(now+1000).toISOString(),content:'队列满时的对话激活。'}).todo;
 const capRem=cap.todoAdd({activateAt:new Date(now+2000).toISOString(),content:'队列满时的原文提醒。',mode:'reminder'}).todo;
@@ -74,7 +75,7 @@ cap.stop();
 // C. the answer to a scheduled activation is not judged by the proactive-message format rule
 const longRoot=fs.mkdtempSync(path.join(os.tmpdir(),'mate-todo-longanswer-'));
 const longAnswer='答'.repeat(241);
-const long=createNewMate({root:longRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:{execute:async()=>({isError:false,value:{ok:true,result:{output:longAnswer}}})}});
+const long=createNewMate({root:longRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:hostTools(async()=>({isError:false,value:{ok:true,result:{output:longAnswer}}}))});
 await long.configure({companion:true,initiative:false,quietStart:0,quietEnd:0});
 const longTodo=long.todoAdd({activateAt:new Date(now+1000).toISOString(),content:'给我一段较长的说明。'}).todo;
 now+=2000;await long.tick();
@@ -85,7 +86,7 @@ long.stop();
 // D. a refusal before anything was attempted must not burn the scheduled item
 const outageRoot=fs.mkdtempSync(path.join(os.tmpdir(),'mate-todo-outage-'));
 let outageCalls=0,outageDown=true;
-const outage=createNewMate({root:outageRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:{execute:async()=>{outageCalls+=1;return outageDown?{isError:true,error:{message:'no model has been authorised for this bundle yet'}}:{isError:false,value:{ok:true,result:{output:'模型就绪后补上的回答。'}}};}}});
+const outage=createNewMate({root:outageRoot,now:()=>now,agents:()=>null,onNotify:async()=>{},tools:hostTools(async()=>{outageCalls+=1;return outageDown?{isError:true,error:{message:'no model has been authorised for this bundle yet'}}:{isError:false,value:{ok:true,result:{output:'模型就绪后补上的回答。'}}};})});
 await outage.configure({companion:true,initiative:false,quietStart:0,quietEnd:0});
 const outageTodo=outage.todoAdd({activateAt:new Date(now+1000).toISOString(),content:'模型没就绪时也要保留的激活。'}).todo;
 now+=2000;await outage.tick();

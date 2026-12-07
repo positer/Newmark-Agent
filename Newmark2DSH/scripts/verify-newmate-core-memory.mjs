@@ -184,7 +184,7 @@ const persona = fs.readFileSync(new URL('../packages/newmark-core/components/new
 check('the persona states its nature, its budget and the replace rule', persona.includes('它的性质是「稳定、核心」') && persona.includes('默认动作是更替') && persona.includes('5000 字符') && persona.includes('只有某个核心维度确实缺失时才第一次写入'));
 check('the persona keeps it out of MemoryLab and out of other conversations', persona.includes('不属于 MemoryLab') && persona.includes('不会出现在别的对话里'));
 const context = createMemoryContext(mateRoot, now)();
-check('the initialization header introduces it as section 0, before the tag tree', context.prefix.indexOf('0) coreMemory') > 0 && context.prefix.indexOf('0) coreMemory') < context.prefix.indexOf('"tree"'));
+check('the initialization header introduces it as section 0, before the RAG configuration', context.prefix.indexOf('0) coreMemory') > 0 && context.prefix.indexOf('0) coreMemory') < context.prefix.indexOf('"longTermMemory"'));
 
 console.log('');
 console.log('SUMMARY passed=' + passed + ' failed=' + failures.length + ' total=' + (passed + failures.length));

@@ -26,6 +26,7 @@
  * testing two different compositions.
  */
 import path from 'node:path';
+import { batchCall, batchReply } from './host-call.mjs';
 
 /**
  * The page globals the bundle publishes, by component key.
@@ -185,23 +186,12 @@ export async function mountCore(options = {}) {
         parameters: definition.parameters,
       }));
     },
-    /**
-     * Carry ONE dispatch, exactly as `ctx.tools.execute` does for a caller inside the process.
-     *
-     * This is the method MemoryLab's rebuild route reaches a run through: `judge()` dispatches
-     * `agent_api_send` here, so a harness without it would prove nothing about the feature it
-     * exists to test — the route's judgement half would answer "the tools registry is
-     * unreachable" on every mount, and `agent-api`'s own run path would be unreachable from a
-     * route at all.
-     *
-     * It is deliberately a REAL dispatch and not a canned answer: the named tool's own `execute`
-     * runs, with the arguments the caller passed, and the result is materialised in the documented
-     * `ToolExecutionResult` shape (`{ content, isError, value }` on success,
-     * `{ content, isError, error }` on failure) that both `agent-api`'s `classifyToolResult` and
-     * MemoryLab's `readEnvelope` read. A gate that wants a specific answer registers the tool that
-     * gives it; a gate that wants to know WHAT was dispatched reads `dispatches` below.
-     */
-    async execute(exec) {
+    /** Unwrap the host batch and run the registered definition. */
+    async execute(batch) {
+      const call = batchCall(batch);
+      return batchReply(batch, await this.dispatch({ ...call, callId: call.id }));
+    },
+    async dispatch(exec) {
       dispatches.push(exec);
       const definition = tools.get(String(exec?.name ?? ''));
       if (definition === undefined) {

@@ -1,5 +1,15 @@
 # Newmark Agent Overview
 
+## 2026-12-07 NewMate 0.3.97 实测
+
+- 用当前安装的 DSH 0.2.3-alpha.4 原生工具注册表与实际 Agent API 跑到模型请求边界。模型流由本地脚本驱动，实测数据留在本机。
+- 当前记忆树 109 个标签、21 份文档、38,133 字符，逐文档检索全部命中，37 段来源可按偏移回查。
+- 极端语料 1,100 份文档、1,071,734 字符。16,000 字符输入末尾的检索词命中 219,240 字符之后的段落，模型工具追查也成功。适配新宿主的 `getAll` 工具目录接口。
+
+## 2026-12-07 Newmark2DSH 的 NewMate 长期记忆
+
+- NewMate 改按任务从 MemoryLab 的完整已登记 Markdown 语料召回少量段落。索引刷新、运行时接入和回归脚本见 [Newmark2DSH 项目结构](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-07 桌面 CU 兼容
 
 - `Newmark2DSH/packages/newmark-core/components/computeruse/index.js` 根据官方 CU 注册状态更新工具目录。在旧宿主或官方提供者未激活时提供原有 CU 与截图。切换时旧工具调用也按实时状态校验。

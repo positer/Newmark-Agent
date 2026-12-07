@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostTools } from './lib/host-call.mjs';
 import { mountCore, callRoute } from './lib/mount-newmark-core.mjs';
 import { createMemoryLab, LONG_TERM_ROLE } from '../packages/newmark-core/components/memorylab/component.js';
 import { SHORT_TERM_ROLE } from '../packages/newmark-core/components/memorylab/lib/short-memory.js';
@@ -92,9 +93,7 @@ try {
    * switches off ComputerUse and nothing else, so every other component's tools are expected
    * here: MemoryLab 9, agent-api 4, shortMemory 4, heartbeat 6, NewMate 12.
    */
-  // 0.3.62 placed the attachment reader in the newmate_ bucket: 12 -> 13. A new tool has to be put
-  // in a bucket here (that is the point of the partition), and the TOTAL is derived from them.
-  const COMPOSED_TOOL_PARTITION = { memory_lab_: 9, agent_api_: 4, shortMemory_: 4, heartbeat_: 6, newmate_: 13, goal_restore: 1 };
+  const COMPOSED_TOOL_PARTITION = { memory_lab_: 9, agent_api_: 4, shortMemory_: 4, heartbeat_: 6, newmate_: 12, goal_restore: 1 };
 
   /* ------------------------------------------------------------ the surface --- */
 
@@ -117,7 +116,7 @@ try {
     mount.tools.size === Object.values(COMPOSED_TOOL_PARTITION).reduce((sum, n) => sum + n, 0) &&
       Object.entries(COMPOSED_TOOL_PARTITION).every(([prefix, count]) => [...mount.tools.keys()].filter((name) => name.startsWith(prefix)).length === count) &&
       ['shortMemory_add','shortMemory_recall','shortMemory_where','shortMemory_size','heartbeat_restart_cancel'].every(name=>mount.tools.has(name)) &&
-      mount.tools.has('newmate_task') && mount.tools.has('newmate_state') && mount.tools.has('newmate_ask') && mount.tools.has('newmate_wechat_send_file') && mount.tools.has('heartbeat_after_restart') && mount.tools.has('heartbeat_restart') && mount.tools.has('heartbeat_activity') &&
+      mount.tools.has('newmate_task') && mount.tools.has('newmate_state') && !mount.tools.has('newmate_ask') && mount.tools.has('newmate_wechat_send_file') && mount.tools.has('heartbeat_after_restart') && mount.tools.has('heartbeat_restart') && mount.tools.has('heartbeat_activity'),
     `${mount.tools.size}: ${[...mount.tools.keys()].sort().join(', ')}`,
   );
   check(
@@ -823,10 +822,10 @@ try {
   const judgeAskText = judgeLab.judgementAsk().text;
   const dispatchedTo = [];
   const answerWith = (envelope) => {
-    judgeRegistry.execute = async (exec) => {
+    judgeRegistry.execute = hostTools(async (exec) => {
       dispatchedTo.push(exec);
       return { content: [{ type: 'text', text: 'ok' }], isError: false, value: envelope };
-    };
+    }).execute;
   };
 
   /* THE ORDER: a judgement is built from the graph the DETERMINISTIC rebuild produced, never from
@@ -889,7 +888,7 @@ try {
 
   /* A DISPATCH THAT NEVER REACHES THE TOOL — a name that is gone, a guard's denial — is its own
    * answer rather than an empty judgement. */
-  judgeRegistry.execute = async () => ({ content: [{ type: 'text', text: 'Error: unknown tool' }], isError: true, error: { message: 'unknown tool "agent_api_send"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } } });
+  judgeRegistry.execute = hostTools(async () => ({ content: [{ type: 'text', text: 'Error: unknown tool' }], isError: true, error: { message: 'unknown tool "agent_api_send"', info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' } } })).execute;
   const unreached = await judgeLab.judge({ timeoutMs: 4000 });
   check(
     'a dispatch that never reached the tool is a failure with the registry’s own code, not an empty judgement',
@@ -1076,11 +1075,11 @@ try {
   const printed = [];
   const logRegistry = {
     get: () => ({ name: 'agent_api_send' }),
-    execute: async () => ({
+    execute: hostTools(async () => ({
       content: [{ type: 'text', text: 'ok' }],
       isError: false,
       value: { ok: false, tool: 'agent_api_send', route: 'loop', exit: 4, class: 'failed', code: 'run_failed', error: 'the provider exploded' },
-    }),
+    })).execute,
   };
   const logLab = createMemoryLab({
     root: logRoot,
@@ -1115,11 +1114,11 @@ try {
   /* APPENDED, NEVER REWRITTEN. The second failure must leave the first line byte-for-byte as it
    * was: a logger that reopened and rewrote the file would pass every check above and still lose
    * the history it exists to keep. */
-  logRegistry.execute = async () => ({
+  logRegistry.execute = hostTools(async () => ({
     content: [{ type: 'text', text: 'ok' }],
     isError: false,
     value: { ok: false, tool: 'agent_api_send', route: 'loop', exit: 4, class: 'failed', code: 'max_steps', error: 'the loop hit its cap' },
-  });
+  })).execute;
   const secondFailure = await logLab.judge({ timeoutMs: 4000 });
   const secondFileText = logText(logPath);
   const secondLines = logLines(logPath);
@@ -1697,36 +1696,22 @@ try {
 
   /* ------------------------------------------ NewMate's initialization payload --- */
 
-  /* The requirement is that INITIALIZATION exposes the whole picture — not that a later tool call
-   * can discover it. So this exercises the registered tool that hands NewMate's payload out, against
-   * the same store the rest of this gate built, and pins the three parts the user asked for: the
-   * whole tree (tags AND components), every short row with its own expiry, and the memory tool-group
-   * schema read from the live registry. */
+  /* Bootstrap advertises retrieval; the registered query provides the passages. */
   const initProbe = await update({ name: 'Initialization Probe', tags: ['#init-probe'], content: '# Init\n\nmetadata only, never in the bootstrap', reason: 'functional test: initialization payload', source: 'gate-memorylab-tools' });
   const initSlug = initProbe.slug || initProbe.component?.slug;
   const memoryContextDefinition = mount.tools.get('newmate_memory_context');
   check('NewMate exposes its initialization payload as a registered tool', typeof memoryContextDefinition?.execute === 'function', typeof memoryContextDefinition);
   const initialization = await memoryContextDefinition.execute({});
-  /* The run group now contains the two ComputerUse tools, and THIS mount switches ComputerUse
-   * off ('components: { computerUse: false }' is what makes the switch assertions above real).
-   * So the payload must do the two things the design promises: describe every group member the
-   * live registry carries, and NAME the two it does not carry instead of pretending they are
-   * callable. That is a stronger assertion than the old "all members exposed", which would have
-   * passed even with a broken toolsMissing. */
+  /* ComputerUse is switched off here, and newmate_ask is registered only during a chat. */
   check(
-    'initialization exposes the complete tag tree, every short row and the run tool-group schema, and names the desktop tools this mount switched off',
-    initialization.tree?.counts?.components >= 1 && Array.isArray(initialization.tree?.tags) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 2 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['computer_use', 'screen_capture']),
-    JSON.stringify({ tags: initialization.tree?.counts?.tags, components: initialization.tree?.counts?.components, short: initialization.shortMemory?.length, tools: initialization.tools?.length, missing: initialization.toolsMissing }),
+    'initialization advertises RAG, carries short memory and names disabled tools',
+    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 3 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['computer_use', 'newmate_ask', 'screen_capture']),
+    JSON.stringify({ retrieval: initialization.longTermMemory, short: initialization.shortMemory?.length, tools: initialization.tools?.length, missing: initialization.toolsMissing }),
   );
-  check(
-    'the tree carries each memory node by identity and placement (slug, name, tags) and nothing heavier',
-    initialization.tree.components.some((component) => component.slug === initSlug && component.name === 'Initialization Probe' && Array.isArray(component.tags)) &&
-      initialization.tree.components.every((component) => Object.keys(component).sort().join(',') === 'name,slug,tags'),
-    initialization.tree.components.slice(0, 3).map((component) => component.slug).join(', '),
-  );
-  check(
-    'the bootstrap carries metadata, not component bodies',
-    !JSON.stringify(initialization.tree).includes('metadata only, never in the bootstrap'),
+  const rag = await mount.tools.get('memory_lab_query').execute({query:'metadata only, never in the bootstrap', mode:'rag'});
+  check('registered RAG returns the passage the bootstrap omits',
+    rag.matches.some(match => match.slug === initSlug && match.excerpt.includes('metadata only, never in the bootstrap') && match.source.path.startsWith('components/')) &&
+      !JSON.stringify(initialization).includes('metadata only, never in the bootstrap'),
   );
   check(
     'every exposed tool carries its parameter schema, and exposed plus missing is exactly the run allow list',

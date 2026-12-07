@@ -141,3 +141,7 @@ Copyright © 2025 Newmark AI. All rights reserved. 具体许可边界见 [LICENS
 ## 版本与历史
 
 **README 不写具体版本号。** 发布版本、发布说明与历史记录在 [VERSION.md](Newmark2DSH/VERSION.md)、[GitHub Releases](https://github.com/positer/Newmark-Agent/releases) 与本地 `archive/` 中；本文件只描述当前能力，改了功能就改描述，不追写版本。
+
+## NewMate 静默回复
+
+NewMate 可在确认、致谢或主动检查没有新进展时自行判断并静默完成。聊天和委托待办照常结算，静默结果不会生成桌宠气泡或转发到微信 ClawBot。

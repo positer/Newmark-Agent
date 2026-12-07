@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createNewMate } from '../packages/newmark-core/components/newmate/component.js';
 import { normalizeReply, toPlain } from '../packages/newmark-core/components/newmate/lib/reply-format.js';
 import { todoInput, nextActivation, repeatInput, repeatLabel } from '../packages/newmark-core/components/newmate/lib/todo-list.js';
+import { hostTools } from './lib/host-call.mjs';
 
 let checks = 0;
 const check = (name, value) => { assert.ok(value, name); console.log(`ok ${++checks} - ${name}`); };
@@ -27,13 +28,13 @@ check('toPlain shortens a long paragraph', toPlain('这是一句话。'.repeat(4
 {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-reply-'));
   fs.mkdirSync(path.join(root, 'newMate'));
-  fs.writeFileSync(path.join(root, 'newMate/state.json'), JSON.stringify({ schema: 2, threads: [{ id: 'default', title: 't', created: 1, updated: 1, archived: false }], activeThreadId: 'default', settings: { companion: true, notifications: false }, messages: [], tasks: [], measurements: {}, lastResponse: 0 }));
+  fs.writeFileSync(path.join(root, 'newMate/state.json'), JSON.stringify({ schema: 2, threads: [{ id: 'default', title: 't', created: 1, updated: 1, archived: false }], activeThreadId: 'default', settings: { companion: true, notifications: false, quietEnabled: false }, messages: [], tasks: [], measurements: {}, lastResponse: 0 }));
   const notices = [];
   const answer = JSON.stringify({ text: '# 报告\n- 任务 A 完成\n- 任务 B 等待', plain: 'A 完成，B 等待', notify: true, topic: 'report' });
   const mate = createNewMate({
     root, now: () => 6000000, agents: () => null, onNotify: async (message) => notices.push(message),
     environment: () => ({ ready: true, idleMs: 120000 }),
-    tools: { execute: async () => ({ isError: false, value: { ok: true, result: { output: answer, structured: JSON.parse(answer) } } }) },
+    tools: hostTools(async () => ({ isError: false, value: { ok: true, result: { output: answer, structured: JSON.parse(answer) } } })),
   });
   const state = JSON.parse(fs.readFileSync(path.join(root, 'newMate/state.json'), 'utf8'));
   state.tasks.push({ id: 'r1', prompt: '报告', destination: 'newmate', threadId: 'default', status: 'pending', created: 6000000, kind: 'chat' });

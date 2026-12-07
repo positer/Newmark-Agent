@@ -6232,3 +6232,7 @@ Newmark2DSH/README.md 重写为五组件完整介绍，Newmark2DSH/taste.md 固�
 - **【推断·未隔离】** 阻塞发生在 `ptc-runtime.execute()` 之前（120 s 墙钟定时器没触发、没有 timeout/worker-exit 结果），最像进程内 PTC 调用闸/运行态被占死；`14:50:05` 重启后同一工作区完全恢复（本诊断会话 62 次 run_code、首次 64.7 s 冷启动）。
 - **落盘**：`archive/20261029-152000-dsh-run-code-freeze/`（REPORT.md + evidence/ + probes/read-dsh-session.mjs + before/after + MANIFEST）。产品代码零改动；`README.md` 未改（对外能力无变化）。
 - **顺带记下**：`run_code` 首次调用在本机实测 23.5 / 26.1 / 52.6 / 64.7 s —— 「秒级没反应」不等于卡死，判据是超过 120 s 仍无回音。
+
+## NewMate 静默结算
+
+NewMate 的 `components/newmate/lib/reply-format.js` 解析模型的 `reply:false`，`components/newmate/component.js` 写入完成回执并推进重复待办，`components/newmate/lib/wechat-channel.js` 据此结清微信入站请求。独立回归入口为 `Newmark2DSH/scripts/verify-newmate-silent-reply.mjs`。

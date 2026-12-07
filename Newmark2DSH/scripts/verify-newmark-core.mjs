@@ -1573,6 +1573,7 @@ for (const [label, script] of [
    * never mistaken for the reply (its id is derived from the task but never equal to it, which is what
    * keeps the WeChat forwarder and the todo settlement pointed at the final answer). */
   ['NewMate interim reply gate', 'verify-newmate-interim.mjs'],
+  ['NewMate explicit silent reply gate', 'verify-newmate-silent-reply.mjs'],
   /* The conversations half of "what is going on": the check-in reads the ten most recent host
    * conversations (bounded list + bounded read, two quoted messages each), states how many it did not
    * read, and asks the model for ONE actionable suggestion. The gate holds the bounds, the degradation

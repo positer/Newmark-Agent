@@ -108,6 +108,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-wechat-gate-'));
 // A mate double: chat() records the call and returns a task id; state() serves the reply later.
 const chatCalls = [];
 let replyReady = false;
+let silentReady = false;
 /**
  * The interim sentence is published BEFORE the final answer (2026-11-24): the person on the phone
  * should hear "still looking" while the turn is running, then the conclusion. The forwarding rules
@@ -120,6 +121,7 @@ const todos = [];
 const mate = {
   chat(text, execution, threadId) {
     chatCalls.push({ text, execution, threadId });
+    if (text === '收到，谢谢') { silentReady = true; return { ok: true, id: 'silent-message', mode: 'start' }; }
     return { ok: true, id: 'task-1', mode: chatCalls.length === 1 ? 'start' : 'steer', inputId: 'input-' + chatCalls.length };
   },
   state() {
@@ -131,7 +133,7 @@ const mate = {
         ...(interimReady ? [{ id: 'task-1:interim:1', taskId: 'task-1', threadId: 'thread-A', role: 'assistant', text: 'RICH-INTERIM', plain: INTERIM_PLAIN, interim: true, at: Date.now() }] : []),
         ...(replyReady ? [{ id: 'task-1', threadId: 'thread-A', role: 'assistant', text: RICH, plain: PLAIN, proactive: false }] : []),
       ],
-      tasks: [{ id: 'task-1', status: replyReady ? 'completed' : 'running' }],
+      tasks: [{ id: 'task-1', status: replyReady ? 'completed' : 'running' }, ...(silentReady ? [{ id: 'silent-message', status: 'completed', noReply: true }] : [])],
       todos,
     };
   },
@@ -336,6 +338,13 @@ try {
   const alignedCdn = calls.cdn[alignedCdnAt] || {};
   check('padding: 48 字节文件声明 filesize=64（整数倍要多补一整块）', aligned.ok === true && alignedDeclaration.filesize === 64, JSON.stringify({ ok: aligned.ok, filesize: alignedDeclaration.filesize }));
   check('padding: 声明的 filesize 与真实上传的密文长度一致', alignedCdn.cipherBytes === 64 && alignedCdn.plainBytes === 48, JSON.stringify({ cipher: alignedCdn.cipherBytes, plain: alignedCdn.plainBytes }));
+  const beforeSilent = calls.sends.length;
+  batches = [[{ ...m2, seq: 3, message_id: 'silent-message-id', item_list: [{ type: 1, text_item: { text: '收到，谢谢' } }] }]];
+  await sleep(1800);
+  const silentReceipt = JSON.parse(fs.readFileSync(channel.statePath, 'utf8'));
+  check('静默完成立即结算 ClawBot 等待项，无出站回复', silentReceipt.sent['silent-message']?.skipped === 'no_reply'
+    && !silentReceipt.awaiting['silent-message'] && calls.sends.length === beforeSilent);
+
   // ---- 6. 重新连接：清掉登录信息并重新取码 ----
   const qrBefore = calls.qr;
   // Observe the intermediate state: token cleared, waiting for the new QR.

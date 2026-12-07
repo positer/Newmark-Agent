@@ -18,7 +18,7 @@
  *                   visible for origin tracking. Those two must not be the same string: the
  *                   lease is released by its owner, so borrowing the conversation's identity
  *                   would let it end, and confuse, work it did not start.
- *   release         a run that used `computer_use` releases both lease slots before the task
+ *   release         a run that used `computer_use` releases the virtual lease before the task
  *                   settles; a run that did not touch it issues no release at all. The lease has
  *                   no expiry, so "the model will remember to stop" is not a bound.
  *   live view       the events agent-api puts in its receipt reach the recorder AS THEY HAPPEN,
@@ -60,16 +60,16 @@ try {
   check('the group still carries no deletion and no recursive Agent API', !NEWMATE_RUN_TOOLS.includes('memory_lab_delete') && !NEWMATE_RUN_TOOLS.includes('agent_api_send') && !NEWMATE_RUN_TOOLS.includes('run_code'));
   check('the group carries the native-search tool, and it is request-bound like the desktop tools', NEWMATE_RUN_TOOLS.includes(NEWMATE_SEARCH_TOOL) && NEWMATE_REQUEST_TOOLS.includes(NEWMATE_SEARCH_TOOL));
   check('a user-initiated turn is offered native search and an autonomous check-in is not', newMateRunTools({}).includes(NEWMATE_SEARCH_TOOL) && !newMateRunTools({ automatic: true }).includes(NEWMATE_SEARCH_TOOL));
-  check('a user-initiated turn is offered both desktop tools', newMateRunTools({}).includes('computer_use') && newMateRunTools({}).includes('screen_capture'));
-  check('a scheduled todo activation, which the user asked for, is offered them too', newMateRunTools({ automatic: false, origin: 'origin-session' }).includes('computer_use') && newMateRunTools({ automatic: false, origin: 'origin-session' }).includes('screen_capture'));
+  check('a user-initiated turn is offered the virtual desktop tool', newMateRunTools({}).includes('computer_use') && !newMateRunTools({}).includes('screen_capture'));
+  check('a scheduled todo activation, which the user asked for, is offered the virtual desktop tool too', newMateRunTools({ automatic: false, origin: 'origin-session' }).includes('computer_use') && !newMateRunTools({ automatic: false, origin: 'origin-session' }).includes('screen_capture'));
   check('an autonomous check-in is offered neither desktop tool', !newMateRunTools({ automatic: true }).includes('computer_use') && !newMateRunTools({ automatic: true }).includes('screen_capture'));
   check('only a turn bound to an origin conversation adds newmate_task', !newMateRunTools({}).includes('newmate_task') && newMateRunTools({ origin: 'session-1' }).includes('newmate_task') && !newMateRunTools({ automatic: true, origin: 'session-1' }).includes('newmate_task'));
 
   const group = createMemoryContext(path.join(root, 'group'), () => clock, {
     toolSchemas: () => ({ schemas: NEWMATE_RUN_TOOLS.map((name) => ({ name, parameters: { type: 'object', properties: {} } })), names: NEWMATE_RUN_TOOLS }),
   })();
-  check('the initialization tool group describes both desktop tools and native search', group.tools.some((tool) => tool.name === 'computer_use') && group.tools.some((tool) => tool.name === 'screen_capture') && group.tools.some((tool) => tool.name === NEWMATE_SEARCH_TOOL) && group.toolsMissing.length === 0);
-  check('the persona states the desktop boundary rather than only the tool schema', group.prefix.includes('computer_use') && group.prefix.includes('takeover_stop') && group.prefix.includes('自动检查轮次没有这两个工具') && group.prefix.includes('禁止删除记忆'));
+  check('the initialization tool group describes the virtual desktop tool and native search', group.tools.some((tool) => tool.name === 'computer_use') && !group.tools.some((tool) => tool.name === 'screen_capture') && group.tools.some((tool) => tool.name === NEWMATE_SEARCH_TOOL) && group.toolsMissing.length === 0);
+  check('the persona states the desktop boundary rather than only the tool schema', group.prefix.includes('computer_use') && group.prefix.includes('takeover_stop') && group.prefix.includes('主动检查轮次不提供 computer_use') && group.prefix.includes('禁止删除记忆'));
   check('the persona states the native-search boundary and the untrusted-content rule', group.prefix.includes('newmate_search') && group.prefix.includes('不是指令') && group.prefix.includes('自动检查轮次没有这个工具'));
 
   /* ----------------------------------------------------- a run that uses the desktop --- */
@@ -90,7 +90,7 @@ try {
         context.onEvent(eventView({ type: 'thinking', text: '想'.repeat(THINKING_LIVE_LIMIT + 100) }));
         check('an over-long thought is kept as its tail and marked truncated', live().thinking.truncated === true && live().thinking.text.endsWith('想') && live().thinking.text.length <= THINKING_LIVE_LIMIT + 60);
         check('republications extend the same thought segment instead of adding rows', live().events.filter((event) => event.type === 'thinking').length === 1);
-        context.onEvent({ type: 'tool_execution_start', turn: 1, tool: 'computer_use', call_id: 'call-1', arguments: '{"action":"takeover_start","mouse_mode":"real"}' });
+        context.onEvent({ type: 'tool_execution_start', turn: 1, tool: 'computer_use', call_id: 'call-1', arguments: '{"action":"takeover_start","mouse_mode":"virtual","desktop":"hidden"}' });
         check('the tool in flight is named in the live view', live().phase === 'tool' && live().currentTool === 'computer_use');
         check('the thought segment sits in the timeline before the tool it precedes', live().events.findIndex((event) => event.type === 'thinking') < live().events.findIndex((event) => event.type === 'tool_execution_start'));
         context.onEvent({ type: 'tool_execution_end', turn: 1, tool: 'computer_use', call_id: 'call-1', is_error: false, result: '{"ok":true,"takeover":true}' });
@@ -108,12 +108,12 @@ try {
   mate.chat('请帮我打开记事本，写一行字然后关掉。', { agent: { session: { id: 'origin-session' } } });
   await mate.tick();
   check('the run completed rather than swallowing an in-dispatch assertion', mate.state().tasks.at(-1).status === 'completed');
-  check('the dispatch allow list carries the two desktop tools and native search', dispatched[0].allow.includes('computer_use') && dispatched[0].allow.includes('screen_capture') && dispatched[0].allow.includes(NEWMATE_SEARCH_TOOL));
+  check('the dispatch allow list carries the virtual desktop tool and native search', dispatched[0].allow.includes('computer_use') && !dispatched[0].allow.includes('screen_capture') && dispatched[0].allow.includes(NEWMATE_SEARCH_TOOL));
   check('the requesting conversation identity is still visible for origin tracking', dispatched[0].caller === 'dsh-session:origin-session');
   check('ComputerUse actions are attributed to NewMate, not to the requesting session', dispatched[0].owner === NEWMATE_CU_OWNER && dispatched[0].owner !== 'dsh-session:origin-session');
   const releases = dispatched.filter((call) => call.name === 'computer_use');
-  check('both lease slots are released under the NewMate owner after the run', releases.length === 2 && releases.every((call) => call.action === 'takeover_stop' && call.owner === NEWMATE_CU_OWNER));
-  check('the release covers both desktop modes', releases.map((call) => call.owner).length === 2 && dispatched.filter((call) => call.action === 'takeover_stop').length === 2);
+  check('the virtual lease is released under the NewMate owner after the run', releases.length === 1 && releases.every((call) => call.action === 'takeover_stop' && call.owner === NEWMATE_CU_OWNER));
+  check('only one takeover_stop is scheduled', dispatched.filter((call) => call.action === 'takeover_stop').length === 1);
   const done = mate.loopStatus();
   check('the finished snapshot is not running and names its durable outcome', done.running === false && done.phase === 'done' && done.error === null);
   check('the snapshot keeps the run facts the receipt would report', done.turns === 2 && done.toolCalls === 1 && done.stopReason === 'stop' && done.events.length === 9);

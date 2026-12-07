@@ -676,6 +676,26 @@ try {
   });
 
   // 11 ----------------------------------------------------------------------
+  check('RAG retrieves verbatim passages with source offsets while preserving original lookup', () => {
+    const body = '# Background\n\n' + 'Unrelated introductory prose. '.repeat(100)
+      + '\n\n## Deployment\n\n冷启动核验 uses the violet readiness probe.\n\n'
+      + 'Unrelated trailing prose. '.repeat(80);
+    const source = new MemoryLabStore(path.join(tmpRoot, 'rag'));
+    source.update(source.prepareUpdate({ name: 'Runbook', content: body, tags: ['#deploy'] }));
+    const before = fs.readFileSync(source.indexPath);
+    const lookup = source.query({ query: '冷启动核验 violet readiness probe' });
+    const result = source.query({ query: '冷启动核验 violet readiness probe', mode: 'rag', maxChars: 1000 });
+    assert.equal(lookup.matches[0].source, undefined);
+    assert.equal(result.mode, 'rag');
+    const [match] = result.matches;
+    const markdown = fs.readFileSync(path.join(source.root, match.source.path), 'utf8');
+    assert.ok(match.source.start > 2000);
+    assert.equal(markdown.slice(match.source.start, match.source.end), match.excerpt);
+    assert.match(match.excerpt, /冷启动核验 uses the violet readiness probe/);
+    assert.ok(result.budget.usedChars <= 1000);
+    assert.deepEqual(fs.readFileSync(source.indexPath), before);
+  });
+
   check('11. query() reports matched field names and deduplicates by slug', () => {
     const matchStore = new MemoryLabStore(path.join(tmpRoot, 'matched'));
     const descriptionOnly = matchStore.update(

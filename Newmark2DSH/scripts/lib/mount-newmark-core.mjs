@@ -340,6 +340,9 @@ export async function mountCore(options = {}) {
         if (typeof disposer === 'function') disposers.push(disposer);
         return () => {};
       },
+      on() {
+        return () => {};
+      },
       /** Mount a child plugin and return the fiber that unloads it again. */
       plugin(module, config) {
         // ESM namespace objects carry the plugin under `default` when the module has both

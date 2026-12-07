@@ -1,5 +1,14 @@
 # Newmark Agent Overview
 
+
+## 2026-12-07 DSH 官方 CU 与 MemoryLab RAG
+
+- `components/computeruse/index.js` 挂载虚拟桌面工具。`component.js` 校验会话身份和虚拟桌面启动参数。`lib/win32.js`、`lib/linux.js`、`lib/darwin-space.js` 在各自路由上验证专用桌面。
+- `components/computeruse/lib/official-cu-overlay.js` 在 Windows 观察 DSH 官方 CU 工具调用，共用原生环绕窗口，并在最后一次调用结算后收回。
+- `components/memorylab/component.js` 暴露 `memory_lab_query` 的 `rag` 模式。`lib/memory-store.js` 排序 Markdown 段落并回传相对路径、字符范围和标签父链。
+
+文件路径相对于 `Newmark2DSH/packages/newmark-core/`。
+
 ## 2026-11-24 Newmark2DSH 0.3.94：主动检查读最近 10 条 DSH 对话并给建议；投递实测 + 发布
 
 - 检查轮通过对话桥的有界只读接缝读最近 10 条 DSH 对话（标题/工作区/最近活动 + 每会话最近两句 ≤90 字符），摘要硬预算 1100 字符、读不到就降级或写「不可读」，并让提示在 brief 末尾给一条可执行建议；只有检查轮读、普通回合不读。

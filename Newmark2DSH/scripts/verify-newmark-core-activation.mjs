@@ -102,7 +102,7 @@ const TOOL_NAMES = {
     'memory_lab_root_tags',
     'memory_lab_subtag_tree',
   ],
-  computerUse: ['computer_use', 'screen_capture'],
+  computerUse: ['computer_use'],
   agentApi: ['agent_api_state', 'agent_api_catalog', 'agent_api_tool', 'agent_api_send'],
 };
 
@@ -126,31 +126,23 @@ try {
     both.rows.map((row) => `${row.key}:${row.origin}`).join(', '),
   );
   check(
-    /* MEASURED 2026-11-10: 38 tools. The count was 39 until 0.3.80 withdrew `newmate_ask` from the
-     * global registry (it is registered only inside a NewMate interaction turn now), and this
-     * literal — the copy of a list that goes stale in silence — had been failing since then. The
-     * named assertions below are the real contract; this one only catches a wholesale tool. */
-    'the five components register all thirty-eight tools',
-    both.tools.size === 38,
+    'the five components register thirty-seven tools',
+    both.tools.size === 37,
     `registered: ${[...both.tools.keys()].join(', ')}`,
   );
   for (const name of TOOL_NAMES.memoryLab) check(`MemoryLab registers ${name}`, both.tools.has(name));
   for (const name of TOOL_NAMES.computerUse) check(`ComputerUse registers ${name}`, both.tools.has(name));
   for (const name of TOOL_NAMES.agentApi) check(`agent-api registers ${name}`, both.tools.has(name));
-  /* Compared to the component's own declaration, not to a count. The hard-coded 23 here went
-   * stale the moment `sweep` was added (2026-10-18), and a count is exactly the copy of the
-   * list that goes stale in silence: the next action added would have had to remember this
-   * number. The named assertion below is what makes the addition visible in the output. */
-  const componentActions = (await import(new URL('../packages/newmark-core/components/computeruse/component.js', import.meta.url).href)).COMPUTER_USE_ACTIONS;
-  const publishedActions = both.tools.get('computer_use').parameters.properties.action.enum;
+  const virtualCu = both.tools.get('computer_use');
+  const publishedActions = virtualCu.parameters.properties.action.enum;
   check(
-    'the ComputerUse tool publishes exactly the component action surface',
-    Array.isArray(publishedActions) &&
-      publishedActions.length === componentActions.length &&
-      componentActions.every((name) => publishedActions.includes(name)),
-    `published ${publishedActions.length}, component declares ${componentActions.length}: ${publishedActions.join(', ')}`,
+    'the ComputerUse tool exposes virtual desktop lifecycle and app observation',
+    ['takeover_start', 'takeover_stop', 'app_observe'].every((name) => publishedActions.includes(name))
+      && virtualCu.parameters.properties.mouse_mode.enum.join() === 'virtual',
   );
-  check('the relative-motion action is on the published surface', publishedActions.includes('sweep'));
+  const realRequest = await virtualCu.execute({ action: 'takeover_start', mouse_mode: 'real' });
+  check('the plugin rejects physical desktop takeover and publishes no physical capture or relative motion',
+    realRequest.code === 'virtual_desktop_required' && !publishedActions.includes('sweep') && !both.tools.has('screen_capture'));
   check('each of the six parts contributes its own index injection', both.taps.length === 6, `count: ${both.taps.length}`);
 
   const page = both.html();
@@ -224,7 +216,7 @@ try {
 
   const noComputerUse = await mountCore({ packagesDir, root: LIVE_ROOT, components: { memoryLab: true, computerUse: false } });
   check(
-    'switching ComputerUse off retires its two tools',
+    'switching ComputerUse off retires its virtual desktop tool',
     TOOL_NAMES.computerUse.every((name) => !noComputerUse.tools.has(name)),
     `registered: ${[...noComputerUse.tools.keys()].join(', ')}`,
   );

@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-08 修复 NewMate 发送按钮深浅色悬停对比度问题（0.3.114）
+
+- 修复 `.nm-send`（含发送与添加待办按钮）在浅色与深色模式下悬停及禁用态被 `.nm-page button:hover` 覆盖导致文字与背景对比度消失的缺陷，并补齐 Playwright 深浅色悬停对比度校验，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 修复 Newmark2DSH 待办工具 `invalid output` 故障（0.3.113）
 
 - 修复 `durableState` 内存缓存保留 `undefined` 属性及 `todoAdd` / `repeatInput` / `messageOf` 的 `undefined` 键值导致 `newmate_todo_add`、`newmate_todo_list` 在落盘后仍触发 `INVALID_TOOL_OUTPUT` 的问题，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

@@ -47,13 +47,13 @@ function probe(args, timeout = 60000) {
 
 const intersects = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-function buildContactSheet(entries, title, outPath) {
+function buildContactSheet(entries, title, outPath, cols = 3) {
   const psScript = [
     'Add-Type -AssemblyName System.Drawing',
     `$items = @(${entries.map((e) => `@{ label='${e.label}'; file='${e.file.replace(/'/g, "''")}' }`).join(',')})`,
     '$first = [System.Drawing.Image]::FromFile($items[0].file)',
     '$cw = $first.Width; $ch = $first.Height; $first.Dispose()',
-    '$pad = 16; $labelH = 30; $cols = 3; $rows = [int][Math]::Ceiling($items.Count / [double]$cols)',
+    `$pad = 16; $labelH = 30; $cols = ${cols}; $rows = [int][Math]::Ceiling($items.Count / [double]$cols)`,
     '$sheetW = $cols * ($cw + $pad) + $pad; $sheetH = $rows * ($ch + $labelH + $pad) + $pad',
     '$sheet = New-Object System.Drawing.Bitmap($sheetW, $sheetH)',
     '$g = [System.Drawing.Graphics]::FromImage($sheet)',
@@ -299,6 +299,86 @@ try {
   buildContactSheet(darkEntries, 'dark', path.join(out, 'expressions-sheet-dark.png'));
   buildContactSheet(lightEntries, 'light', path.join(out, 'expressions-sheet-light.png'));
   check(`generated dark & light visual acceptance sheets (${captureMode})`, fs.existsSync(path.join(out, 'expressions-sheet-dark.png')) && fs.existsSync(path.join(out, 'expressions-sheet-light.png')));
+
+  // Verify enter/settled/exit transition progression & alpha fade via --render-expression
+  const transNeutral = path.join(out, 'raw-neutral.png');
+  if (!fs.existsSync(transNeutral)) {
+    execFileSync(executable, ['--render-expression', configPath, 'neutral', transNeutral], { windowsHide: true, timeout: 30000 });
+  }
+  const transSpecs = [
+    { slug: 'enter-010', label: 'enter t=0.10', args: ['idea', path.join(out, 'trans-enter-010.png'), '0.10'] },
+    { slug: 'enter-022', label: 'enter t=0.22', args: ['idea', path.join(out, 'trans-enter-022.png'), '0.22'] },
+    { slug: 'settled-055', label: 'settled t=0.55', args: ['idea', path.join(out, 'trans-settled-055.png'), '0.55'] },
+    { slug: 'exit-055', label: 'exit a=0.55', args: ['idea', path.join(out, 'trans-exit-055.png'), '0.55', '0.55'] },
+    { slug: 'exit-020', label: 'exit a=0.20', args: ['idea', path.join(out, 'trans-exit-020.png'), '0.55', '0.20'] },
+  ];
+  for (const spec of transSpecs) {
+    execFileSync(executable, ['--render-expression', configPath, ...spec.args], { windowsHide: true, timeout: 30000 });
+    check(`exported transition frame "${spec.label}"`, fs.existsSync(spec.args[1]));
+  }
+  const pbTrans = status.paint_bounds;
+  const transPs = [
+    'Add-Type -AssemblyName System.Drawing',
+    `$outDir = '${out.replace(/'/g, "''")}'`,
+    `$specs = @(${transSpecs.map((s) => `@{ slug='${s.slug}'; label='${s.label}'; raw='${s.args[1].replace(/'/g, "''")}' }`).join(',')})`,
+    `$expectedW = ${status.bounds.width}; $expectedH = ${status.bounds.height}`,
+    `$paintY = ${Math.round(pbTrans.y)}`,
+    `$neutralBmp = New-Object System.Drawing.Bitmap('${transNeutral.replace(/'/g, "''")}')`,
+    `$settledBmp = New-Object System.Drawing.Bitmap('${transSpecs[2].args[1].replace(/'/g, "''")}')`,
+    '$results = @()',
+    'foreach ($s in $specs) {',
+    '  $bmp = New-Object System.Drawing.Bitmap($s.raw)',
+    '  $w = $bmp.Width; $h = $bmp.Height',
+    '  $borderNonZero = 0',
+    '  for ($x = 0; $x -lt $w; $x++) { if ($bmp.GetPixel($x, 0).A -gt 0 -or $bmp.GetPixel($x, $h-1).A -gt 0) { $borderNonZero++ } }',
+    '  for ($y = 0; $y -lt $h; $y++) { if ($bmp.GetPixel(0, $y).A -gt 0 -or $bmp.GetPixel($w-1, $y).A -gt 0) { $borderNonZero++ } }',
+    '  $headDiff = 0; $headOpacitySum = [long]0; $diffFromSettled = 0',
+    '  for ($y = 0; $y -lt $paintY; $y++) {',
+    '    for ($x = 0; $x -lt $w; $x++) {',
+    '      $p = $bmp.GetPixel($x, $y); $np = $neutralBmp.GetPixel($x, $y); $sp = $settledBmp.GetPixel($x, $y)',
+    '      $headOpacitySum += [int]$p.A',
+    '      if (([Math]::Abs([int]$p.A - [int]$np.A) + [Math]::Abs([int]$p.R - [int]$np.R) + [Math]::Abs([int]$p.G - [int]$np.G) + [Math]::Abs([int]$p.B - [int]$np.B)) -gt 12) { $headDiff++ }',
+    '      if (([Math]::Abs([int]$p.A - [int]$sp.A) + [Math]::Abs([int]$p.R - [int]$sp.R) + [Math]::Abs([int]$p.G - [int]$sp.G) + [Math]::Abs([int]$p.B - [int]$sp.B)) -gt 16) { $diffFromSettled++ }',
+    '    }',
+    '  }',
+    '  $darkBmp = New-Object System.Drawing.Bitmap($w, $h)',
+    '  $dg = [System.Drawing.Graphics]::FromImage($darkBmp); $dg.Clear([System.Drawing.Color]::FromArgb(40,40,40)); $dg.DrawImage($bmp, 0, 0, $w, $h); $dg.Dispose()',
+    '  $darkPath = Join-Path $outDir ("dark-trans-" + $s.slug + ".png"); $darkBmp.Save($darkPath, [System.Drawing.Imaging.ImageFormat]::Png); $darkBmp.Dispose()',
+    '  $bmp.Dispose()',
+    '  $results += [pscustomobject]@{ slug=$s.slug; label=$s.label; sizeMatch=($w -eq $expectedW -and $h -eq $expectedH); borderNonZero=$borderNonZero; headDiff=$headDiff; headOpacitySum=$headOpacitySum; diffFromSettled=$diffFromSettled }',
+    '}',
+    '$neutralBmp.Dispose(); $settledBmp.Dispose()',
+    'ConvertTo-Json -InputObject @($results) -Compress',
+  ].join('\n');
+  const transPsFile = path.join(out, 'inspect-transitions.ps1');
+  fs.writeFileSync(transPsFile, transPs, 'utf8');
+  const rawTransMetrics = execFileSync(
+    POWERSHELL,
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', transPsFile],
+    { encoding: 'utf8', windowsHide: true, timeout: 60000 },
+  ).trim();
+  const transMetrics = JSON.parse(rawTransMetrics);
+  const bySlug = Object.fromEntries(transMetrics.map((m) => [m.slug, m]));
+  for (const m of transMetrics) {
+    check(`transition "${m.label}" matches bounds, unclipped, and visible vs neutral`, m.sizeMatch && m.borderNonZero === 0 && m.headDiff > 10, m);
+  }
+  check(
+    'enter transition ramps opacity monotonically toward settled frame',
+    bySlug['enter-010'].headOpacitySum < bySlug['enter-022'].headOpacitySum
+      && bySlug['enter-022'].headOpacitySum < bySlug['settled-055'].headOpacitySum
+      && bySlug['enter-022'].diffFromSettled > 80,
+    bySlug,
+  );
+  check(
+    'exit transition fades opacity monotonically from settled frame',
+    bySlug['exit-020'].headOpacitySum < bySlug['exit-055'].headOpacitySum
+      && bySlug['exit-055'].headOpacitySum < bySlug['settled-055'].headOpacitySum
+      && bySlug['exit-055'].diffFromSettled > 80,
+    bySlug,
+  );
+  const transEntries = transSpecs.map((s) => ({ label: s.label, file: path.join(out, `dark-trans-${s.slug}.png`) }));
+  buildContactSheet(transEntries, 'transitions', path.join(out, 'transition-strip-dark.png'), 5);
+  check('generated dark transition strip visual acceptance sheet', fs.existsSync(path.join(out, 'transition-strip-dark.png')));
 
   console.log(`PASS ${checks}/${checks} desktop pet expression checks passed`);
 } finally {

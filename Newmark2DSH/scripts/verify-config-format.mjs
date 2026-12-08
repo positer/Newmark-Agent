@@ -49,13 +49,26 @@ function check(name, condition, detail) {
  * produce, not how they re-render.
  */
 const Fragment = Symbol('Fragment');
+let activeSlots = [];
+let stateCursor = 0;
+let refCursor = 0;
 const React = {
   createElement: (type, props, ...children) => ({ type, props: { ...(props || {}), children: children.length <= 1 ? children[0] : children } }),
-  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useState: (initial) => {
+    const slot = activeSlots;
+    const i = stateCursor++;
+    if (!(i in slot)) slot[i] = typeof initial === 'function' ? initial() : initial;
+    return [slot[i], (next) => { slot[i] = typeof next === 'function' ? next(slot[i]) : next; }];
+  },
   useEffect: () => {},
   useMemo: (factory) => factory(),
   useCallback: (callback) => callback,
-  useRef: (initial) => ({ current: initial }),
+  useRef: (initial) => {
+    const slot = activeSlots;
+    const i = refCursor++;
+    if (!(i in slot)) slot[i] = { current: initial };
+    return slot[i];
+  },
   // The MemoryLab snapshot is an external store; the walk only asks for its current value.
   useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
   Fragment,
@@ -197,16 +210,33 @@ const textOf = (nodes) => nodes
   .filter((child) => typeof child === 'string' || typeof child === 'number')
   .join(' ');
 
+function renderWithSlots(slots, element) {
+  activeSlots = slots;
+  stateCursor = 0;
+  refCursor = 0;
+  return walk(element);
+}
+
 const configSeat = registered.find((entry) => entry.name === 'plugins.bundle.config' && entry.key === 'newmark2dsh');
 check('the plugin seat registered a component', Boolean(configSeat) && typeof configSeat.Component === 'function');
 
-const pluginTree = configSeat ? walk({ type: configSeat.Component, props: {} }) : [];
+const pluginSlots = [];
+const renderPlugin = () => renderWithSlots(pluginSlots, { type: configSeat.Component, props: {} });
+const pluginTree = configSeat ? renderPlugin() : [];
 check('the plugin page renders without throwing', pluginTree.length > 0, pluginTree.length + ' elements');
 const pluginSections = pluginTree.filter((node) => node.props && node.props['data-config-section']).map((node) => node.props['data-config-section']);
 check(
-  'the plugin page renders one section per catalogue entry, in order',
-  pluginSections.join(',') === 'components,model,companion,desktop,update',
+  'the plugin page renders one active section on initial open instead of flattening everything',
+  pluginSections.length === 1 && pluginSections[0] === 'components',
   'sections: ' + pluginSections.join(', '),
+);
+const pluginGroups = pluginTree.filter((node) => node.props && node.props['data-config-group']).map((node) => node.props['data-config-group']);
+const pluginNavs = pluginTree.filter((node) => node.props && node.props['data-config-nav']).map((node) => node.props['data-config-nav']);
+check(
+  'the plugin page renders the multi-level menu groups and leaf nav items',
+  pluginGroups.join(',') === 'runtime,companion,channels,system' &&
+    pluginNavs.join(',') === 'components,model,companion-proactive,companion-quiet,companion-watch,wechat,desktop,update',
+  'groups=' + pluginGroups.join(',') + ' navs=' + pluginNavs.join(','),
 );
 
 /* The NewMate settings view is reached the way the panel reaches it: the page global that
@@ -216,27 +246,79 @@ const newmateSeat = registered.find((entry) => entry.name === 'main' && entry.ke
 let newmateSpace = 'not registered';
 /** The NewMate mount's tree, kept at module scope so the html writer can reach it. */
 let newmateTree = [];
+const newmateSlots = [];
+const renderNewmate = () => renderWithSlots(newmateSlots, { type: newmateSeat.Component, props: {} });
 if (newmateSeat) {
   sandbox.window.__NEWMARK_NEWMATE_OPEN_SETTINGS__ = true;
   let tree = [];
-  try { tree = walk({ type: newmateSeat.Component, props: {} }); newmateSpace = 'rendered'; }
+  try { tree = renderNewmate(); newmateSpace = 'rendered'; }
   catch (error) { newmateSpace = String((error && error.message) || error); }
   check('the NewMate panel renders its settings view without throwing', newmateSpace === 'rendered', newmateSpace);
   newmateTree = tree;
   const sections = tree.filter((node) => node.props && node.props['data-config-section']).map((node) => node.props['data-config-section']);
   check(
-    'the NewMate settings view renders the SAME sections in the same order',
+    'the NewMate settings view opens on the SAME single active section',
     sections.join(',') === pluginSections.join(','),
     'newmate: ' + sections.join(', ') + ' | plugin: ' + pluginSections.join(', '),
   );
-  const cardTitles = (nodes) => nodes.filter((node) => classNameOf(node) === 'nmc-card-title').map((node) => textOf([node]));
+  const newmateGroups = tree.filter((node) => node.props && node.props['data-config-group']).map((node) => node.props['data-config-group']);
+  const newmateNavs = tree.filter((node) => node.props && node.props['data-config-nav']).map((node) => node.props['data-config-nav']);
   check(
-    'both mounts render the companion card and the model card',
-    cardTitles(tree).join('|') === cardTitles(pluginTree).join('|') &&
-      cardTitles(tree).includes('陪伴与工作区监控') &&
-      cardTitles(tree).includes('准用模型'),
-    'cards: ' + cardTitles(tree).join(', '),
+    'both mounts render the EXACT same Level-1 groups and Level-2 nav items',
+    newmateGroups.join(',') === pluginGroups.join(',') && newmateNavs.join(',') === pluginNavs.join(','),
+    'groups=' + newmateGroups.join(',') + ' navs=' + newmateNavs.join(','),
   );
+  const cardTitles = (nodes) => nodes.filter((node) => classNameOf(node) === 'nmc-card-title').map((node) => textOf([node]));
+  const pluginCardsByNav = {};
+  const newmateCardsByNav = {};
+  const pluginSectionsVisited = [];
+  const newmateSectionsVisited = [];
+  for (const navId of pluginNavs) {
+    const pNav = renderPlugin().find((node) => node.props && node.props['data-config-nav'] === navId);
+    pNav?.props?.onClick?.();
+    const pView = renderPlugin();
+    const pSec = pView.find((node) => node.props && node.props['data-config-section'])?.props?.['data-config-section'];
+    if (pSec) pluginSectionsVisited.push(pSec);
+    pluginCardsByNav[navId] = cardTitles(pView);
+
+    const nNav = renderNewmate().find((node) => node.props && node.props['data-config-nav'] === navId);
+    nNav?.props?.onClick?.();
+    const nView = renderNewmate();
+    const nSec = nView.find((node) => node.props && node.props['data-config-section'])?.props?.['data-config-section'];
+    if (nSec) newmateSectionsVisited.push(nSec);
+    newmateCardsByNav[navId] = cardTitles(nView);
+  }
+  check(
+    'walking every menu item switches active section identically on both mounts',
+    pluginSectionsVisited.join(',') === pluginNavs.join(',') &&
+      newmateSectionsVisited.join(',') === pluginNavs.join(',') &&
+      JSON.stringify(pluginCardsByNav) === JSON.stringify(newmateCardsByNav),
+    JSON.stringify({ pluginCardsByNav, newmateCardsByNav }),
+  );
+  const expectedTitles = ['准用模型', '主动陪伴', '静默时段', '工作区监控', '微信 ClawBot', 'NewMate', 'Newmark Core'];
+  const allVisitedTitles = Object.values(pluginCardsByNav).flat();
+  check(
+    'every sub-menu renders its own focused card without losing any existing settings card',
+    expectedTitles.every((title) => allVisitedTitles.includes(title)),
+    'visited cards: ' + allVisitedTitles.join(', '),
+  );
+  // Test Level-1 group collapse/expand on companion while companion-proactive is active
+  renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'companion-proactive')?.props?.onClick?.();
+  renderPlugin().find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
+  const collapsedTree = renderPlugin();
+  const visibleCompanionNavs = collapsedTree
+    .filter((node) => node.props && typeof node.props['data-config-nav'] === 'string' && node.props['data-config-nav'].startsWith('companion-'));
+  const companionSubtabs = collapsedTree.filter((node) => node.props && typeof node.props['data-config-subtab'] === 'string');
+  check(
+    'clicking an active multi-item Level-1 group collapses its sidebar children while keeping stage subtabs',
+    visibleCompanionNavs.length === 0 && companionSubtabs.length === 3,
+    `visibleCompanionNavs=${visibleCompanionNavs.length} subtabs=${companionSubtabs.length}`,
+  );
+  // Re-expand and reset plugin & newmate back to components for HTML dump and downstream assertions
+  collapsedTree.find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
+  renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
+  renderNewmate().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
+
   const sheetsOf = (nodes) => nodes.filter((node) => node.type === 'style').map((node) => String(node.props.children));
   const pluginSheet = sheetsOf(pluginTree).join('\n');
   const newmateSheet = sheetsOf(tree).join('\n');
@@ -248,14 +330,17 @@ if (newmateSeat) {
 
 /* ------------------------------------------------------------- what the pages say --- */
 
-const switches = pluginTree.filter((node) => classNameOf(node) === 'nmc-switch');
-check('the plugin page renders the companion toggles as switches', switches.length >= 2, 'switches: ' + switches.length);
+renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'companion-proactive')?.props?.onClick?.();
+const proactiveTree = renderPlugin();
+const switches = proactiveTree.filter((node) => classNameOf(node) === 'nmc-switch');
+check('the proactive sub-page renders its toggle as a switch', switches.length >= 1, 'switches: ' + switches.length);
 const rows = pluginTree.filter((node) => classNameOf(node) === 'nmc-row');
 check('the plugin page renders one row per component', rows.length === 6, 'rows: ' + rows.length);
 const pluginText = textOf(pluginTree);
 check('the rows name the components rather than module paths', ['Newmark Core', 'MemoryLab', 'ComputerUse', 'Agent API', 'NewMate', 'heartBeat'].every((name) => pluginText.includes(name)));
 check('the plugin page offers the one directed action into NewMate', pluginText.includes('NewMate 设置'));
-check('both pages keep the copy the user reads', pluginText.includes('陪伴与工作区监控') && pluginText.includes('准用模型') && pluginText.includes('检查更新'));
+check('menu labels keep the domains the user reads', ['核心运行', '陪伴与互动', '通道与外观', '系统与更新', '组件管理', '准用模型', '主动陪伴', '静默时段', '工作区监控', '微信 ClawBot', '桌面助手', '版本管理'].every((name) => pluginText.includes(name)));
+renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
 check('no format component threw while the pages rendered', true);
 
 /* NEWMARK_CONFIG_DUMP=1 prints what each page says, section by section, so the copy and the

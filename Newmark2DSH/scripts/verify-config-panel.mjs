@@ -81,8 +81,10 @@ check('the settings page exposes only the interval; depth and the DSH weight mov
 check('the threshold is no longer its own control: it follows the initiative level',
   !client.includes("'nm-watch-threshold'") && client.includes('主动性同时决定触发阈值'),
 );
-check('companion and monitor are one card, not two settings sections',
-  client.includes('陪伴与工作区监控') && !client.includes("h('h2',null,'工作区文件监控')"),
+check('companion and monitor live under one companion menu group, not a flat top-level wall',
+  client.includes("id: 'companion'") &&
+    client.includes("items: ['companion-proactive', 'companion-quiet', 'companion-watch']") &&
+    !client.includes("h('h2',null,'工作区文件监控')"),
 );
 check('the level options no longer state per-day message counts',
   client.includes('低 · 更少打扰') && !client.includes('每天最多 1 条') && !client.includes('每天最多 2 条') && !client.includes('每天最多 3 条'),
@@ -222,16 +224,21 @@ if (!fs.existsSync(pluginManager)) {
 console.log('');
 console.log('# the two pages, locked to one catalogue');
 check(
-  'one ordered list of sections, and both mounts walk it',
-  /const CONFIG_SECTION_ORDER = \[([^\]]+)\]/.test(client) &&
+  'one multi-level menu catalogue drives both mounts, rendering one active section at a time',
+  /const CONFIG_MENU = \[/.test(client) &&
+    client.includes('const CONFIG_SECTION_ORDER = CONFIG_MENU.flatMap(group => group.items);') &&
     (() => {
-      const order = /const CONFIG_SECTION_ORDER = \[([^\]]+)\]/.exec(client)[1];
-      const ids = [...order.matchAll(/'([^']+)'/g)].map((match) => match[1]);
-      return ids.length >= 4 &&
-        ids.every((id) => new RegExp('\\s+' + id + ': \\{', 'm').test(client)) &&
-        client.includes('sections: CONFIG_SECTION_ORDER.map');
+      const orderBlock = /const CONFIG_MENU = \[([\s\S]*?)\];/.exec(client)?.[1] || '';
+      const groupIds = [...orderBlock.matchAll(/id:\s*'([^']+)'/g)].map((m) => m[1]);
+      const leafIds = [...orderBlock.matchAll(/items:\s*\[([^\]]+)\]/g)]
+        .flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+      return groupIds.length >= 3 &&
+        leafIds.length >= 6 &&
+        leafIds.every((id) => client.includes(`'${id}': {`) || client.includes(`${id}: {`)) &&
+        !client.includes('sections: CONFIG_SECTION_ORDER.map') &&
+        client.includes('h(ConfigSection, { key: currentId, id: currentId');
     })(),
-  'a section missing from the order is rendered by nobody; one in it, by both mounts',
+  'every menu leaf exists in CONFIG_SECTIONS and ConfigSurface renders one active section at a time',
 );
 check(
   'the NewMate settings view is a mount of that catalogue, not its own page',
@@ -241,9 +248,10 @@ check(
   'the view calls ConfigSurface with mount newmate; the plugin seat calls it with mount plugin',
 );
 check(
-  'the companion card has exactly one definition, rendered by the catalogue',
-  (client.match(/function ConfigCompanionCard\(/g) || []).length === 1 &&
-    (client.match(/ConfigCompanionCard, \{ model: model\.companion \}/g) || []).length === 1,
+  'each config leaf card has exactly one definition, rendered through the catalogue',
+  ['ConfigProactiveCard', 'ConfigQuietCard', 'ConfigWatchCard', 'ConfigWechatCard', 'ConfigModelCard', 'ConfigDesktopCard', 'ConfigUpdateCard']
+    .every((fn) => (client.match(new RegExp(`function ${fn}\\(`, 'g')) || []).length === 1 &&
+      (client.match(new RegExp(`h\\(${fn},`, 'g')) || []).length === 1),
   'a second definition, or a hand-written copy at a call site, is the drift this prevents',
 );
 check(

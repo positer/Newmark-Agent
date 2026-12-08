@@ -11,7 +11,7 @@ check('drag cancels pending click expansion',pet.includes('dragged?()')&&pet.inc
 check('preview is read-only and closes with Escape',pet.includes('input_forwarding":false')&&pet.includes('cancelOperation')&&!pet.includes('.post(tap:'));
 check('stale preview frames are cleared',pet.includes('age<3000')&&pet.includes('previewImage?.image=nil'));
 check('double click uses DSH reopen plus the existing event channel',pet.includes('open-chat.json')&&pet.includes('openApplication(at:')&&pet.includes('createsNewApplicationInstance=false'));
-check('right menu sends existing companion/settings actions',pet.includes('stop-companion')&&pet.includes('openChat("settings")'));
+check('right menu opens buttonless capsule input writing pet-inputs.json with Shift+Enter newline, IME guard, and click-outside dismiss',pet.includes('rightMouseDown')&&pet.includes('pet-inputs.json')&&pet.includes('windowDidResignKey')&&pet.includes('hasMarkedText')&&pet.includes('.shift'));
 check('CU and companion use the same existing native pet launcher',launcher.includes("process.platform==='darwin'")&&launcher.includes('desktop-pet-darwin.swift')&&mate.includes("process.platform==='darwin'?{path:process.execPath}"));
 check('normal CU border spans each display and is click-through',cu.includes('for screen in NSScreen.screens')&&cu.includes('panel.ignoresMouseEvents=true'));
 check('normal border runs across Spaces and responds to monitor changes',cu.includes('didChangeScreenParametersNotification')&&cu.includes('spaceHandle.isEmpty else{return}'));

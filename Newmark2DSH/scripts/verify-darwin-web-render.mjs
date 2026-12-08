@@ -7,6 +7,7 @@ assert.ok(engines.length,'Unknown NEWMARK_WEB_ENGINE');
 const interactiveOnly=process.env.NEWMARK_WEB_CHECK==='interactive';
 const scrollOnly=process.env.NEWMARK_WEB_CHECK==='scroll';
 const sourceOnly=process.env.NEWMARK_WEB_CHECK==='source';
+const configOnly=process.env.NEWMARK_WEB_CHECK==='config';
 const sourceRoot=fs.existsSync(fileURLToPath(new URL('../packages/newmark-core/client.js',import.meta.url)))?fileURLToPath(new URL('../packages/newmark-core/',import.meta.url)):fileURLToPath(new URL('../',import.meta.url)),evidence=process.env.NEWMARK_EVIDENCE_DIR;fs.mkdirSync(evidence,{recursive:true});
 const checks=[],requests=[],stamp=Date.now(),html='<h2>计划小卡片</h2><button id="count" onclick="this.textContent=String(Number(this.textContent)+1)">0</button><label>完成度<input type="range" value="30"></label><canvas width="50" height="50"></canvas><script>const canvas=document.querySelector("canvas").getContext("2d");let frames=0;function draw(){canvas.fillRect(frames%50,0,1,1);if(++frames%3===0)parent.postMessage("fixture-frame","*");requestAnimationFrame(draw)}requestAnimationFrame(draw);setInterval(()=>parent.postMessage("fixture-timer","*"),40)</script>';
 let state={ok:true,activeThreadId:'current',settings:{companion:false,pace:'balanced'},tasks:[],threads:[{id:'current',title:'当前对话',updated:stamp},{id:'past',title:'历史只读样例',updated:stamp-86400000}],messages:[{id:'u',threadId:'current',role:'user',at:stamp,text:'一起安排今天'},{id:'a',threadId:'current',role:'assistant',at:stamp,text:'先完成最重要的一件事。\n\n[计划.md](/tmp/newmark-fixture-plan.md)\n[附件](/tmp/newmark-fixture.bin)\n\n```html\n'+html+'\n```'},{id:'past-u',threadId:'past',role:'user',at:stamp-86400000,text:'历史内容'}],interaction:{running:false}};
@@ -38,15 +39,28 @@ const sourceFixtureState={
   interaction:{running:false},
 };
 const boot=`window.__NEWMARK_CORE__={platform:'darwin',components:{memoryLab:false,computerUse:true,newMate:true}};window.__NEWMARK_NEWMATE__={};window.__ModuleLoader__={load(spec){window.clientSpec=spec;}};window.previewActivity={frame:0,timer:0};window.addEventListener('message',e=>{if(e.data==='fixture-frame')previewActivity.frame++;if(e.data==='fixture-timer')previewActivity.timer++});`;
-const mount=`const seats=[];const plugin=clientSpec.factory(n=>{if(n==='react')return React;throw Error('Optional host module unavailable: '+n)});const nativeFixture={options:{key:'fixture-native'},component:props=>{props.useStore(v=>v);return React.createElement('div',{'data-native-fixture':''},props.content.text)}};plugin.apply({effect:cb=>cb(),get:name=>name==='documentPreviews'?{candidates:path=>path.endsWith('.md')?[{id:'fixture-native',loading:'text-pages'}]:[]}:undefined,slots:{inject:(name,cb)=>{seats.push(cb());return()=>{}},register:(options,Component)=>({options,Component}),entries:()=>[nativeFixture]}});const entry=seats.find(e=>e.options.key==='newmate');if(!entry)throw Error('Missing NewMate main seat');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(entry.Component));`;
+const mount=`const seats=[];const plugin=clientSpec.factory(n=>{if(n==='react')return React;throw Error('Optional host module unavailable: '+n)});const nativeFixture={options:{key:'fixture-native'},component:props=>{props.useStore(v=>v);return React.createElement('div',{'data-native-fixture':''},props.content.text)}};plugin.apply({effect:cb=>cb(),get:name=>name==='documentPreviews'?{candidates:path=>path.endsWith('.md')?[{id:'fixture-native',loading:'text-pages'}]:[]}:undefined,slots:{inject:(name,cb)=>{seats.push(cb());return()=>{}},register:(options,Component)=>({options,Component}),entries:()=>[nativeFixture]}});const wantSeat=new URLSearchParams(location.search).get('seat');const entry=wantSeat==='plugin'?seats.find(e=>e.options.key==='newmark2dsh'):seats.find(e=>e.options.key==='newmate');if(!entry)throw Error('Missing requested seat: '+(wantSeat||'newmate'));ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(entry.Component));`;
+const componentsFixture={
+  ok:true,compose:true,
+  components:[
+    {name:'memoryLab',mounted:true,detail:'store mounted'},
+    {name:'computerUse',mounted:true,detail:'loaded, lease free'},
+    {name:'agentApi',mounted:true,detail:'interface mounted'},
+    {name:'newMate',mounted:true,detail:'kernel mounted'},
+    {name:'heartBeat',mounted:true,detail:'restart delivery mounted'},
+  ],
+  model:{ok:true,editable:true,selected:{provider:'deepseek',model:'deepseek-chat'},selectedListed:true,groups:[{id:'deepseek',name:'DeepSeek',models:[{provider:'deepseek',id:'deepseek-chat',name:'DeepSeek Chat'}]}],failures:[]},
+  update:{autoUpdate:false,editable:true,state:{outcome:'installed_current',latest:'0.3.107',checkedAt:'2026-12-08T08:00:00.000Z'}},
+};
 const server=http.createServer(async(req,res)=>{const url=new URL(req.url,'http://localhost');let data;
  if(url.pathname==='/react.js')data=fs.readFileSync(path.join(path.dirname(require.resolve('react/package.json')),'umd/react.development.js'));
  else if(url.pathname==='/react-dom.js')data=fs.readFileSync(path.join(path.dirname(require.resolve('react-dom/package.json')),'umd/react-dom.development.js'));
  else if(url.pathname==='/client.js')data=fs.readFileSync(path.join(sourceRoot,'client.js'));
  else if(url.pathname==='/newmark-newmate/avatar.png'){res.setHeader('content-type','image/png');data=fs.readFileSync(path.join(sourceRoot,'components/computeruse/assets/desktop-pet.png'));}
  else if(url.pathname==='/newmark-newmate/events'){res.setHeader('content-type','application/json');data=JSON.stringify({openChat:{id:''}});}
+ else if(url.pathname==='/newmark-core/components'){res.setHeader('content-type','application/json');data=JSON.stringify(componentsFixture);}
  else if(url.pathname==='/newmark-newmate'){let response=state;if(req.method==='POST'){let b='';for await(const chunk of req)b+=chunk;const body=JSON.parse(b);requests.push(body);if(body.action==='settings')state.settings={...state.settings,...body.settings};if(body.action==='chat'){const created={id:'srv-'+Date.now(),threadId:'current',role:'user',source:'chat_input',at:Date.now(),text:body.text};state.messages=[...state.messages,created];response={ok:true,id:'task-srv',mode:'start',inputId:created.id,message:created,source:'chat_input'};}if(body.action==='file-target')response={ok:true,path:body.path};if(body.action==='file-content')response={ok:true,data:Buffer.from('原生注册槽位测试').toString('base64'),version:'fixture-1'};}res.setHeader('content-type','application/json');data=JSON.stringify(response);}
- else{res.setHeader('content-type','text/html');data=`<!doctype html><html><head><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}body{font:14px system-ui;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}:root{--dsw-alias-bg-base:#141414;--dsw-alias-bg-elevated:#252525;--dsw-alias-bg-layer-2:#202020;--dsw-alias-label-primary:#eee;--dsw-alias-label-secondary:#aaa;--dsw-alias-border-secondary:#444;--dsw-alias-border-primary:#555;--dsw-alias-brand-primary:#548bea}html.light{--dsw-alias-bg-base:#fff;--dsw-alias-bg-elevated:#f3f3f3;--dsw-alias-bg-layer-2:#f9f9f9;--dsw-alias-label-primary:#222;--dsw-alias-label-secondary:#555;--dsw-alias-border-secondary:#ddd;--dsw-alias-border-primary:#ccc}</style></head><body><div id="root"></div><script>${boot}</script><script src="/react.js"></script><script src="/react-dom.js"></script><script src="/client.js"></script><script>${mount}</script></body></html>`;}
+ else{res.setHeader('content-type','text/html');data=`<!doctype html><html><head><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}body{font:14px system-ui;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}:root{--dsw-alias-bg-base:#0f1115;--dsw-alias-bg-elevated:#252525;--dsw-alias-bg-layer-1:#1c1d22;--dsw-alias-bg-layer-2:#25262b;--dsw-alias-label-primary:#f9fafb;--dsw-alias-label-primary-inverted:#18191c;--dsw-alias-label-secondary:#cfd3d6;--dsw-alias-label-tertiary:#9ca3af;--dsw-alias-border-l1:rgba(255,255,255,.08);--dsw-alias-border-l2:rgba(255,255,255,.16);--dsw-alias-border-secondary:#444;--dsw-alias-border-primary:#555;--dsw-alias-brand-primary:#f9fafb;--dsw-alias-interactive-bg-hover:rgba(255,255,255,.08);--dsw-alias-interactive-bg-active:rgba(255,255,255,.14);--dsw-alias-button-primary-fill:#f9fafb;--dsw-alias-button-primary-hover:#e5e7eb;--dsw-alias-state-success-primary:#22c55e;--dsw-alias-state-warn-primary:#f59e0b;--dsw-alias-state-error-primary:#f25a5a;--dsw-font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;--dsw-font-l-20:500 20px/28px var(--dsw-font-family);--dsw-font-m-18:500 16px/24px var(--dsw-font-family);--dsw-font-s-14:14px/22px var(--dsw-font-family);--dsw-font-s-strong-14:500 14px/22px var(--dsw-font-family);--dsw-font-xxs-12:12px/18px var(--dsw-font-family);--dsw-font-xxs-strong-12:500 12px/18px var(--dsw-font-family);--dsw-font-xxxs-11:11px/14px var(--dsw-font-family);--dsw-font-xxxs-strong-11:500 11px/14px var(--dsw-font-family);--ds-ease-in-out:cubic-bezier(.4,0,.2,1);--ds-transition-duration-fast:.1s}html.light{--dsw-alias-bg-base:#ffffff;--dsw-alias-bg-elevated:#f3f3f3;--dsw-alias-bg-layer-1:#f7f8fa;--dsw-alias-bg-layer-2:#eef0f4;--dsw-alias-label-primary:#111827;--dsw-alias-label-primary-inverted:#ffffff;--dsw-alias-label-secondary:#4b5563;--dsw-alias-label-tertiary:#6b7280;--dsw-alias-border-l1:rgba(0,0,0,.08);--dsw-alias-border-l2:rgba(0,0,0,.16);--dsw-alias-border-secondary:#ddd;--dsw-alias-border-primary:#ccc;--dsw-alias-brand-primary:#111827;--dsw-alias-interactive-bg-hover:rgba(0,0,0,.05);--dsw-alias-interactive-bg-active:rgba(0,0,0,.1);--dsw-alias-button-primary-fill:#111827;--dsw-alias-button-primary-hover:#1f2937}</style></head><body><div id="root"></div><script>${boot}</script><script src="/react.js"></script><script src="/react-dom.js"></script><script src="/client.js"></script><script>${mount}</script></body></html>`;}
  res.end(data);
 });await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
 function pass(name){checks.push(name);console.log('PASS '+name);fs.writeFileSync(path.join(evidence,'web-checks.json'),JSON.stringify(checks,null,2));}
@@ -128,7 +142,77 @@ async function verifySources(page,name){
   assert.equal(await row('实时发送测试').locator('.nm-source[data-source="chat_input"]').innerText(),'聊天输入');
   pass(name+' optimistic and server-reconciled chat_input message displays source badge');
 }
+async function verifyConfigMenu(page,name){
+  await page.getByRole('button',{name:'Newmark 插件设置'}).click();
+  await page.locator('.nmc-shell').waitFor();
+  assert.equal(await page.locator('[data-config-section]').count(),1,'only active section should render');
+  assert.equal(await page.locator('[data-config-section="components"]').count(),1);
+  assert.equal(await page.locator('.nmc-crumb-current').innerText(),'组件管理');
+  pass(name+' config opens in multi-level menu instead of flat dump');
+
+  const expected=[
+    ['model','核心运行','准用模型'],
+    ['companion-proactive','陪伴与互动','主动陪伴'],
+    ['companion-quiet','陪伴与互动','静默时段'],
+    ['companion-watch','陪伴与互动','工作区监控'],
+    ['wechat','通道与外观','微信 ClawBot'],
+    ['desktop','通道与外观','桌面助手'],
+    ['update','系统与更新','版本管理'],
+    ['components','核心运行','组件管理'],
+  ];
+  for(const [id,groupTitle,label] of expected){
+    await page.locator(`[data-config-nav="${id}"]`).click();
+    await page.locator(`[data-config-section="${id}"]`).waitFor();
+    assert.equal(await page.locator('[data-config-section]').count(),1);
+    const crumbText=await page.locator('.nmc-crumb').innerText();
+    assert.ok(crumbText.includes(groupTitle)&&crumbText.includes(label),crumbText);
+  }
+  pass(name+' switching every Level-2 nav item updates breadcrumb and focused card');
+
+  await page.locator('[data-config-nav="companion-proactive"]').click();
+  await page.locator('[data-config-subtab="companion-quiet"]').click();
+  await page.locator('[data-config-section="companion-quiet"]').waitFor();
+  assert.equal(await page.locator('.nmc-subtab[aria-selected="true"]').innerText(),'静默时段');
+  await page.locator('[data-config-group="companion"]').click();
+  assert.equal(await page.locator('[data-config-nav^="companion-"]').count(),0);
+  assert.equal(await page.locator('.nmc-subtab').count(),3);
+  await page.locator('[data-config-group="companion"]').click();
+  assert.equal(await page.locator('[data-config-nav^="companion-"]').count(),3);
+  pass(name+' Level-2 stage subtabs and Level-1 collapse/expand work cleanly');
+
+  const reqBefore=requests.length;
+  await page.locator('#nmc-quiet-enabled').click();
+  await page.waitForFunction((n)=>window.__lastSettingsCount===undefined?true:true);
+  await page.waitForTimeout(100);
+  assert.ok(requests.slice(reqBefore).some(r=>r.action==='settings'&&r.settings&&typeof r.settings.quietEnabled==='boolean'));
+
+  for(const [label,width,light] of [['desktop-dark',1100,false],['desktop-light',1100,true],['narrow-dark',540,false]]){
+    await page.setViewportSize({width,height:760});
+    await page.evaluate(l=>document.documentElement.classList.toggle('light',l),light);
+    await page.waitForTimeout(200);
+    if(light){
+      const subtabBg=await page.locator('.nmc-subtab[aria-selected="false"]').first().evaluate(el=>getComputedStyle(el).backgroundColor);
+      assert.equal(subtabBg,'rgb(247, 248, 250)','light unselected subtab should use light layer background: '+subtabBg);
+    }
+    await page.screenshot({path:path.join(evidence,'newmate-config-'+label+'.png')});
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+    assert.equal(overflow,false,label+' overflowed horizontally');
+  }
+  await page.evaluate(()=>document.documentElement.classList.toggle('light',false));
+  await page.setViewportSize({width:1280,height:900});
+  await page.getByRole('button',{name:'返回 NewMate',exact:true}).click();
+  await page.locator('.nm-feed').waitFor();
+
+  await page.goto(url+'/?seat=plugin');
+  await page.locator('.nmc-shell').waitFor();
+  assert.equal(await page.locator('[data-config-section]').count(),1);
+  await page.locator('[data-config-nav="companion-proactive"]').click();
+  await page.locator('[data-config-section="companion-proactive"]').waitFor();
+  await page.screenshot({path:path.join(evidence,'plugin-config-companion.png')});
+  pass(name+' plugin mount and NewMate mount share the identical multi-level menu layout without overflow');
+}
 try{for(const [name,engine] of engines){state.settings.companion=false;if(scrollOnly)state.messages=scrollHistory;if(sourceOnly)state=structuredClone(sourceFixtureState);const browser=await engine.launch(executablePath?{executablePath}:{});try{const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.locator('.nm-composer textarea').waitFor();
+ if(configOnly){await verifyConfigMenu(page,name);assert.deepEqual(errors,[]);continue;}
  if(scrollOnly){await verifyTimeline(page,name);assert.deepEqual(errors,[]);continue;}
  if(sourceOnly){await verifySources(page,name);assert.deepEqual(errors,[]);continue;}
  const currentUser=page.locator('.nm-message.user').filter({hasText:'一起安排今天'});

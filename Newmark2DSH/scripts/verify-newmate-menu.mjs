@@ -1,2 +1,73 @@
-import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';import {validateMenuTheme} from '../packages/newmark-core/components/computeruse/lib/desktop-menu-theme.js';
-const pkg=path.resolve('Newmark2DSH/packages/newmark-core'),lib=path.join(pkg,'components/computeruse/lib'),vendor=path.join(pkg,'components/computeruse/vendor/webview2'),root=fs.mkdtempSync(path.join(os.tmpdir(),'newmate-menu-probe-')),exe=root+'/probe.exe';for(const n of ['Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll'])fs.copyFileSync(vendor+'/'+n,root+'/'+n);execFileSync(path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),['/nologo','/platform:x64','/main:NewMateMenuProbe','/out:'+exe,'/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:'+path.join(vendor,'Microsoft.Web.WebView2.Core.dll'),'/r:'+path.join(vendor,'Microsoft.Web.WebView2.WinForms.dll'),path.join(lib,'desktop-pet.cs'),path.join(lib,'desktop-menu.cs'),path.resolve('Newmark2DSH/scripts/lib/newmate-menu-probe.cs')],{windowsHide:true,stdio:'inherit'});fs.writeFileSync(root+'/config.json',JSON.stringify({ownerPid:process.pid,desktop:'Default',directory:root,asset:pkg+'/components/computeruse/assets/desktop-pet.png',settingsPath:root+'/settings.json',dshExe:''}));console.log(execFileSync(exe,[root+'/config.json'],{windowsHide:true,encoding:'utf8'}).trim());const value={version:1,html:'<div data-newmate-menu><button data-newmate-action="stop-companion">退出伴随</button><button data-newmate-action="settings">打开设置</button></div>',css:'',htmlAttributes:{},bodyAttributes:{}};validateMenuTheme(value);console.log('PASS themed two-action snapshot accepted');for(const html of ['<input type="range" data-newmate-slider>',value.html+'<script>alert(1)</script>']){let denied=false;try{validateMenuTheme({...value,html});}catch{denied=true;}if(!denied)throw Error('Invalid theme accepted');}console.log('PASS obsolete slider and executable markup rejected');console.log('PASS 5 native-menu and theme action checks; no user-window mouse automation');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { validateMenuTheme } from '../packages/newmark-core/components/computeruse/lib/desktop-menu-theme.js';
+
+const pkg = path.resolve('Newmark2DSH/packages/newmark-core');
+const lib = path.join(pkg, 'components/computeruse/lib');
+const vendor = path.join(pkg, 'components/computeruse/vendor/webview2');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-capsule-probe-'));
+const exe = path.join(root, 'probe.exe');
+
+for (const n of ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll']) {
+  fs.copyFileSync(path.join(vendor, n), path.join(root, n));
+}
+
+execFileSync(
+  path.join(process.env.WINDIR, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
+  [
+    '/nologo', '/platform:x64', '/main:NewMateMenuProbe', '/out:' + exe,
+    '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll',
+    '/r:' + path.join(vendor, 'Microsoft.Web.WebView2.Core.dll'),
+    '/r:' + path.join(vendor, 'Microsoft.Web.WebView2.WinForms.dll'),
+    path.join(lib, 'desktop-pet.cs'),
+    path.join(lib, 'desktop-menu.cs'),
+    path.resolve('Newmark2DSH/scripts/lib/newmate-menu-probe.cs'),
+  ],
+  { windowsHide: true, stdio: 'inherit' },
+);
+
+fs.writeFileSync(
+  path.join(root, 'config.json'),
+  JSON.stringify({
+    ownerPid: process.pid,
+    desktop: 'Default',
+    directory: root,
+    asset: path.join(pkg, 'components/computeruse/assets/desktop-pet.png'),
+    settingsPath: path.join(root, 'settings.json'),
+    menuShellPath: path.join(lib, 'desktop-menu.html'),
+    menuThemePath: path.join(root, 'missing-theme.json'),
+    menuCachePath: path.join(root, 'webview-cache'),
+    dshExe: '',
+  }),
+);
+
+console.log(execFileSync(exe, [path.join(root, 'config.json')], { windowsHide: true, encoding: 'utf8', timeout: 60000 }).trim());
+console.log('CAPSULE_SCREENSHOT_DARK ' + path.join(root, 'capsule-dark.png'));
+console.log('CAPSULE_SCREENSHOT_LIGHT ' + path.join(root, 'capsule-light.png'));
+
+// Keep theme validator coverage intact
+const value = { version: 1, html: '<div data-newmate-menu><button data-newmate-action="stop-companion">退出伴随</button><button data-newmate-action="settings">打开设置</button></div>', css: '', htmlAttributes: {}, bodyAttributes: {} };
+validateMenuTheme(value);
+for (const html of ['<input type="range" data-newmate-slider>', value.html + '<script>alert(1)</script>']) {
+  let denied = false;
+  try { validateMenuTheme({ ...value, html }); } catch { denied = true; }
+  assert.ok(denied, 'Invalid theme must be rejected');
+}
+console.log('PASS theme validator guards');
+
+// Verify Host JS pipeline delivers pet-inputs.json into NewMate chat with chat_input source + deduplication
+const nmIndexSource = fs.readFileSync(path.join(pkg, 'components/newmate/index.js'), 'utf8');
+assert.ok(nmIndexSource.includes("companionPetEvents().inputs") && nmIndexSource.includes("via: 'desktop_pet'"), 'newmate index polls companionPetEvents().inputs with desktop_pet metadata');
+
+const dpSource = fs.readFileSync(path.join(lib, 'desktop-pet.js'), 'utf8');
+assert.ok(dpSource.includes("right_click:'capsule-input'") && dpSource.includes("'pet-inputs.json'"), 'desktop-pet.js contract and session cleanup cover pet-inputs.json');
+
+// Also verify desktop-menu.html is buttonless and implements Enter / Shift+Enter / IME / Escape
+const htmlSource = fs.readFileSync(path.join(lib, 'desktop-menu.html'), 'utf8');
+assert.ok(!/<button\b/i.test(htmlSource), 'capsule HTML must contain zero buttons');
+assert.ok(htmlSource.includes('event.shiftKey') && htmlSource.includes('isComposing') && htmlSource.includes("kind: 'submit'") && htmlSource.includes("kind: 'close'"));
+console.log('PASS buttonless capsule HTML, contract, and host input bridge checks');

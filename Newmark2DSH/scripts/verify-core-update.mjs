@@ -83,6 +83,10 @@ for(const scenario of ['success','restart-unavailable','restart-failed','cancel'
    * browser. Asserting after one render would measure the loading state and call it the page. */
   stateIndex=0;refIndex=0;expand(panel());
   await new Promise(resolve=>setTimeout(resolve,15));
+  stateIndex=0;refIndex=0;const initialTree=expand(panel());
+  const navUpdate=initialTree.find(n=>n?.type==='button'&&n.props?.['data-config-nav']==='update');
+  assert.ok(navUpdate);passed++;
+  navUpdate.props.onClick();
   stateIndex=0;refIndex=0;const tree=expand(panel());
   const updateCard=tree.find(n=>n?.props?.['aria-label']==='Newmark Core');
   assert.ok(updateCard);passed++;

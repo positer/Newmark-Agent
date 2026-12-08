@@ -1,5 +1,6 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {createNewMate} from '../packages/newmark-core/components/newmate/component.js';
+import {durableState} from '../packages/newmark-core/lib/durable-state.js';
 import {newMateCalls,createNewMateMcp} from '../packages/newmark-core/components/newmate/lib/mcp.js';
 import {hostTools} from './lib/host-call.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'newmate-todo-')),file=path.join(root,'newMate/state.json');let time=Date.parse('2026-10-13T10:00:00Z'),checks=0,calls=0;const notices=[];
@@ -87,4 +88,51 @@ mate=make();
 
 const mcp=createNewMateMcp({root,mate});const rpc=await mcp.rpc({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'newmate_todo_add',arguments:{content:'MCP 外部 Agent',activateAt:future(10000)}}});check('MCP exposes the same reminder creation implementation',rpc.result.structuredContent.todo.content==='MCP 外部 Agent');
 check('all scheduled delivery and management spent zero model calls',calls===0);mate.stop();
-let self;self=createNewMate({root:path.join(root,'self'),now:()=>time,agents:()=>null,tools:hostTools(async call=>{assert(call.arguments.tools.allow.includes('newmate_todo_add'));newMateCalls(self).find(t=>t.name==='newmate_todo_add').execute({content:'NewMate 创建的待办',activateAt:future(60000)});return{isError:false,value:{ok:true,result:{output:'已经安排好了。'}}};})});self.chat('请安排一个定时提醒');await self.tick();check('NewMate actual dispatch grants reminder creation and reaches the durable store',self.state().todos[0]?.content==='NewMate 创建的待办'&&self.state().messages.at(-1).text==='已经安排好了。');self.stop();console.log('PASS '+checks+' durable todo scheduling, attention, restart and MCP checks');
+let self;self=createNewMate({root:path.join(root,'self'),now:()=>time,agents:()=>null,tools:hostTools(async call=>{assert(call.arguments.tools.allow.includes('newmate_todo_add'));newMateCalls(self).find(t=>t.name==='newmate_todo_add').execute({content:'NewMate 创建的待办',activateAt:future(60000)});return{isError:false,value:{ok:true,result:{output:'已经安排好了。'}}};})});self.chat('请安排一个定时提醒');await self.tick();check('NewMate actual dispatch grants reminder creation and reaches the durable store',self.state().todos[0]?.content==='NewMate 创建的待办'&&self.state().messages.at(-1).text==='已经安排好了。');self.stop();
+
+function assertLosslessJson(value, where = '$') {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return;
+  if (typeof value === 'number') {
+    assert.ok(Number.isFinite(value) && !Object.is(value, -0), `non-lossless number at ${where}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) assertLosslessJson(value[i], `${where}[${i}]`);
+    return;
+  }
+  assert.ok(typeof value === 'object', `non-lossless type ${typeof value} at ${where}`);
+  for (const [k, v] of Object.entries(value)) {
+    assert.notEqual(v, undefined, `undefined property at ${where}.${k}`);
+    assertLosslessJson(v, `${where}.${k}`);
+  }
+}
+
+const ljRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-todo-lossless-'));
+const ljMate = createNewMate({ root: ljRoot, now: () => time, agents: () => null, tools: hostTools(async () => ({ isError: false, value: { ok: true, result: { output: 'ok' } } })) });
+const ljCalls = newMateCalls(ljMate);
+const ljAdd = ljCalls.find((t) => t.name === 'newmate_todo_add');
+const ljList = ljCalls.find((t) => t.name === 'newmate_todo_list');
+const ljCancel = ljCalls.find((t) => t.name === 'newmate_todo_cancel');
+const addNoExec = ljAdd.execute({ content: '无 execution 创建待办', activateAt: future(120000) });
+assertLosslessJson(addNoExec, 'addNoExec');
+assert.ok(!Object.hasOwn(addNoExec.todo, 'origin'), 'origin key omitted when execution absent');
+const addRepeat = ljAdd.execute({ content: '无指定钟点重复待办', activateAt: future(180000), repeat: { every: 2, unit: 'h' } });
+assertLosslessJson(addRepeat, 'addRepeat');
+assert.ok(!Object.hasOwn(addRepeat.todo.repeat, 'minuteOfDay'), 'minuteOfDay omitted when unset');
+const listOut = ljList.execute();
+assertLosslessJson(listOut, 'listOut');
+assert.equal(listOut.todos.length, 2);
+const cancelOut = ljCancel.execute({ id: addNoExec.todo.id });
+assertLosslessJson(cancelOut, 'cancelOut');
+check('todo_add/list/cancel outputs are strictly lossless JSON even without execution or clock repeat', true);
+ljMate.stop();
+
+const dsStore = durableState(path.join(ljRoot, 'ds-lossless.json'), { items: [] }, { compact: true });
+const dsChanged = dsStore.change((s) => { s.items.push({ a: 1, dropMe: undefined, nested: { b: 2, alsoDrop: undefined } }); });
+assertLosslessJson(dsChanged, 'dsChanged');
+assertLosslessJson(dsStore.read(), 'dsRead');
+assertLosslessJson(dsStore.peek(), 'dsPeek');
+check('durableState change/read/peek cache matches lossless JSON on disk', !Object.hasOwn(dsStore.peek().items[0], 'dropMe'));
+fs.rmSync(ljRoot, { recursive: true, force: true });
+
+console.log('PASS '+checks+' durable todo scheduling, attention, restart and MCP checks');

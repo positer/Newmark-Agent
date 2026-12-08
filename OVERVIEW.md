@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-08 修复 Newmark2DSH 待办工具 `invalid output` 故障（0.3.113）
+
+- 修复 `durableState` 内存缓存保留 `undefined` 属性及 `todoAdd` / `repeatInput` / `messageOf` 的 `undefined` 键值导致 `newmate_todo_add`、`newmate_todo_list` 在落盘后仍触发 `INVALID_TOOL_OUTPUT` 的问题，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 NewMate 原生网页与消息界面
 
 - NewMate 复用 DSH 的搜索和网页抓取工具。聊天消息、输入框和授权弹窗随宿主切换亮暗主题，代码块标题随正文滚动。 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)

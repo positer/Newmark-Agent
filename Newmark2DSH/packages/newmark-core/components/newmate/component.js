@@ -1725,7 +1725,7 @@ export function createNewMate({ root, tools, agents, goals = () => null, now = D
       collect: () => collectStartupChecks(),
       snapshot: () => normalizeStartupChecksSnapshot(store.read().startupChecks),
     },
-    todoAdd(input,execution,source='agent'){const value=todoInput(input,now()),id=randomUUID();store.change(s=>{if(s.todos.length>=2000||s.todos.filter(t=>['pending','delivering'].includes(t.status)).length>=100)throw Error('待办列表已达到容量上限');s.todos.push({id,...value,created:now(),status:'pending',source,origin:computerUseCaller(execution)||undefined});});return{ok:true,todo:store.read().todos.find(t=>t.id===id)};},
+    todoAdd(input,execution,source='agent'){const value=todoInput(input,now()),id=randomUUID(),origin=computerUseCaller(execution);store.change(s=>{if(s.todos.length>=2000||s.todos.filter(t=>['pending','delivering'].includes(t.status)).length>=100)throw Error('待办列表已达到容量上限');s.todos.push({id,...value,created:now(),status:'pending',source,...(origin?{origin}:{})});});return{ok:true,todo:store.read().todos.find(t=>t.id===id)};},
     todoList(){return{ok:true,todos:store.read().todos};},
     todoCancel(id){store.change(s=>{const t=s.todos.find(t=>t.id===id);if(!t||!['pending','failed'].includes(t.status))throw Error('该待办不存在、已投递或正在投递');t.status='cancelled';t.cancelledAt=now();delete t.deferred;});return{ok:true,id};},
     state: store.read, snapshot: store.peek, deliveryBlocker, deliveryReady, newmateIdle, loopStatus: () => live.snapshot(), selfActivationStatus: (s = store.peek()) => s.scheduledSelfActivation || null, ask, answerQuestion, pendingQuestion, enqueue, tick,

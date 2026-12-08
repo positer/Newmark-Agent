@@ -1,5 +1,17 @@
 # Newmark Agent Overview
 
+## 2026-12-08 NewMate 交互页面收起
+
+- NewMate 的内联 HTML 预览只在展开时运行。收起会销毁预览的浏览上下文，结束其脚本、动画和计时器。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
+## 2026-12-08 NewMate 中断恢复与 CU
+
+- 新增断流、思考超额度和宿主硬中断回归。NewMate 通过独立 DSH 会话调用官方 CU，Windows 官方环绕边框与内置虚拟桌宠轮廓跟随各自工具生命周期。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
+## 2026-12-08 DSH 启动恢复
+
+- 清理卡住的 DSH Desktop 实例后正常冷启动，保留 Newmark2DSH `0.3.101`，核实主窗口和 5 个组件。详见 [Newmark2DSH 恢复记录](Newmark2DSH/archive/20261208-110827-dsh-startup-recovery/report.md)。
+
 ## 2026-12-08 NewMate 通信工具族
 
 - Newmark2DSH 将模型主动发送接入独立可热重载配置，内置 ClawBot 文本与文件，并支持以 JSON Schema 包装用户插件的发送工具。

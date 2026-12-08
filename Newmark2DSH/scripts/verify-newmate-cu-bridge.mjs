@@ -83,10 +83,11 @@ try {
   const questionHandlers = [];
   let releaseInputsCount = 0;
   let officialActive = true;
+  const origin = { id: 'origin-ptc-agent', session: { id: 'origin-ptc-agent', header: { cwd: root, agentPreset: 'dev' } } };
   const sideAgent = {
-    id: 'origin-ptc-agent',
+    id: 'newmate-cua-fixture',
     options: { provider: 'deepseek', model: 'deepseek-chat' },
-    session: { id: 'origin-ptc-agent', header: { cwd: root, agentPreset: 'dev' } },
+    session: { id: 'newmate-cua-fixture', header: { cwd: root, agentPreset: 'standard' } },
     async runMaintenance(fn) {
       return fn(new AbortController().signal);
     },
@@ -114,7 +115,15 @@ try {
     get(name) {
       if (name === 'computerUse') return { providerName: officialActive ? OFFICIAL_CU_PROVIDER : undefined };
       if (name === 'cuaPrograms') return { releaseInputs: async () => { releaseInputsCount += 1; } };
-      if (name === 'agents') return { get: (id) => (id === sideAgent.id ? sideAgent : undefined), withInitiator: (_a, fn) => fn() };
+      if (name === 'agents') return {
+        get: (id) => [sideAgent, origin].find(agent => agent.id === id),
+        withInitiator: (_a, fn) => fn(),
+        createFromData: async (data) => {
+          assert.equal(data.header.origin, 'side');
+          assert.equal(data.header.agentPreset, 'standard');
+          return { agent: sideAgent, dispose: async () => {} };
+        },
+      };
       if (name === 'systemPrompt') {
         return {
           assemble: async () => ({
@@ -135,7 +144,7 @@ try {
     },
     tools: {
       getAll(scope) {
-        if (scope === sideAgent) return [{ name: 'run_code', description: 'PTC', parameters: { type: 'object' } }];
+        if (scope === origin) return [{ name: 'run_code', description: 'PTC', parameters: { type: 'object' } }];
         return [
           { name: 'agent_api_send', description: '', parameters: { type: 'object' } },
           { name: 'memory_lab_query', description: '', parameters: { type: 'object' } },
@@ -206,6 +215,10 @@ try {
     root: path.join(root, 'mate'),
     getModel: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
     getMate: () => mate,
+    sessionModules: async () => ({
+      ArraySessionData: class { constructor({ header }) { this.header = header; } },
+      buildSessionHeader: (id, meta) => ({ id, ...meta }),
+    }),
   });
   mate = createNewMate({
     root: path.join(root, 'mate'),
@@ -218,7 +231,7 @@ try {
   });
 
   // Start chat from a PTC conversation (`origin-ptc-agent`), which previously dropped official CU
-  mate.chat('请帮我查看记事本窗口', { agent: sideAgent });
+  mate.chat('请帮我查看记事本窗口', { agent: origin });
   const tickPromise = mate.tick();
   // Wait for the approval question forwarded from cua_run_code into mate.ask
   for (let i = 0; i < 100 && !mate.pendingQuestion(); i += 1) {

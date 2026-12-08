@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-08 NewMate 进入聊天后定位到最新消息
+
+- NewMate 打开聊天和从设置返回时直接定位到最新消息。向上翻阅时保留阅读位置，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 NewMate 交互页面收起
 
 - NewMate 的内联 HTML 预览只在展开时运行。收起会销毁预览的浏览上下文，结束其脚本、动画和计时器。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

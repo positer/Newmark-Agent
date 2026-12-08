@@ -5,9 +5,11 @@ const engineFilter=process.env.NEWMARK_WEB_ENGINE, executablePath=process.env.NE
 const engines=Object.entries({chromium,webkit}).filter(([name])=>!engineFilter||name===engineFilter);
 assert.ok(engines.length,'Unknown NEWMARK_WEB_ENGINE');
 const interactiveOnly=process.env.NEWMARK_WEB_CHECK==='interactive';
+const scrollOnly=process.env.NEWMARK_WEB_CHECK==='scroll';
 const sourceRoot=fs.existsSync(fileURLToPath(new URL('../packages/newmark-core/client.js',import.meta.url)))?fileURLToPath(new URL('../packages/newmark-core/',import.meta.url)):fileURLToPath(new URL('../',import.meta.url)),evidence=process.env.NEWMARK_EVIDENCE_DIR;fs.mkdirSync(evidence,{recursive:true});
 const checks=[],requests=[],stamp=Date.now(),html='<h2>计划小卡片</h2><button id="count" onclick="this.textContent=String(Number(this.textContent)+1)">0</button><label>完成度<input type="range" value="30"></label><canvas width="50" height="50"></canvas><script>const canvas=document.querySelector("canvas").getContext("2d");let frames=0;function draw(){canvas.fillRect(frames%50,0,1,1);if(++frames%3===0)parent.postMessage("fixture-frame","*");requestAnimationFrame(draw)}requestAnimationFrame(draw);setInterval(()=>parent.postMessage("fixture-timer","*"),40)</script>';
 let state={ok:true,activeThreadId:'current',settings:{companion:false,pace:'balanced'},tasks:[],threads:[{id:'current',title:'当前对话',updated:stamp},{id:'past',title:'历史只读样例',updated:stamp-86400000}],messages:[{id:'u',threadId:'current',role:'user',at:stamp,text:'一起安排今天'},{id:'a',threadId:'current',role:'assistant',at:stamp,text:'先完成最重要的一件事。\n\n[计划.md](/tmp/newmark-fixture-plan.md)\n[附件](/tmp/newmark-fixture.bin)\n\n```html\n'+html+'\n```'},{id:'past-u',threadId:'past',role:'user',at:stamp-86400000,text:'历史内容'}],interaction:{running:false}};
+const scrollHistory=Array.from({length:170},(_,index)=>({id:'scroll-'+index,threadId:'current',role:'user',at:stamp+index,text:'滚动夹具 '+index+'\n'+('一段可辨认的历史记录。\n'.repeat(5))}));
 const boot=`window.__NEWMARK_CORE__={platform:'darwin',components:{memoryLab:false,computerUse:true,newMate:true}};window.__NEWMARK_NEWMATE__={};window.__ModuleLoader__={load(spec){window.clientSpec=spec;}};window.previewActivity={frame:0,timer:0};window.addEventListener('message',e=>{if(e.data==='fixture-frame')previewActivity.frame++;if(e.data==='fixture-timer')previewActivity.timer++});`;
 const mount=`const seats=[];const plugin=clientSpec.factory(n=>{if(n==='react')return React;throw Error('Optional host module unavailable: '+n)});const nativeFixture={options:{key:'fixture-native'},component:props=>{props.useStore(v=>v);return React.createElement('div',{'data-native-fixture':''},props.content.text)}};plugin.apply({effect:cb=>cb(),get:name=>name==='documentPreviews'?{candidates:path=>path.endsWith('.md')?[{id:'fixture-native',loading:'text-pages'}]:[]}:undefined,slots:{inject:(name,cb)=>{seats.push(cb());return()=>{}},register:(options,Component)=>({options,Component}),entries:()=>[nativeFixture]}});const entry=seats.find(e=>e.options.key==='newmate');if(!entry)throw Error('Missing NewMate main seat');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(entry.Component));`;
 const server=http.createServer(async(req,res)=>{const url=new URL(req.url,'http://localhost');let data;
@@ -21,7 +23,67 @@ const server=http.createServer(async(req,res)=>{const url=new URL(req.url,'http:
  res.end(data);
 });await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
 function pass(name){checks.push(name);console.log('PASS '+name);fs.writeFileSync(path.join(evidence,'web-checks.json'),JSON.stringify(checks,null,2));}
-try{for(const [name,engine] of engines){state.settings.companion=false;const browser=await engine.launch(executablePath?{executablePath}:{});try{const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.locator('.nm-composer textarea').waitFor();
+async function verifyTimeline(page,name){
+  const feed=page.locator('.nm-feed');
+  const atBottom=()=>page.waitForFunction(()=>{
+    const node=document.querySelector('.nm-feed');
+    return node?.clientHeight>0&&node.scrollHeight>node.clientHeight&&node.scrollHeight-node.scrollTop-node.clientHeight<=2;
+  },null,{timeout:4000});
+  const backToBottom=page.getByRole('button',{name:'回到底部',exact:true});
+  await feed.getByText('滚动夹具 169', {exact:false}).waitFor();
+  await atBottom();
+  assert.equal(await backToBottom.count(),0);
+  pass(name+' long history opens at the latest message');
+
+  await page.getByRole('button',{name:'Newmark 插件设置'}).click();
+  await feed.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'返回 NewMate',exact:true}).click();
+  await atBottom();
+  pass(name+' returning from settings resets the remounted timeline to its bottom');
+
+  state.messages=[...scrollHistory.slice(0,-1),{...scrollHistory.at(-1),text:'滚动夹具尾条扩展\n'+('补充同一条消息的内容\n'.repeat(75))}];
+  await feed.getByText('滚动夹具尾条扩展',{exact:false}).waitFor();
+  await atBottom();
+  pass(name+' content growing at the same message count stays pinned to bottom');
+
+  await feed.evaluate(node=>{node.scrollTop-=900;});
+  await backToBottom.waitFor();
+  const getAnchor=top=>feed.evaluate((node,scrollTop)=>{
+    if(scrollTop!==null)node.scrollTop=scrollTop;
+    const edge=node.getBoundingClientRect().top;
+    const entry=[...node.querySelectorAll('article')].find(row=>row.getBoundingClientRect().bottom>edge);
+    return {text:entry.querySelector('.nm-message-body').textContent,offset:entry.getBoundingClientRect().top-edge};
+  },top);
+  const checkAnchor=async(anchor,label)=>{
+    const offset=await feed.evaluate((node,text)=>[...node.querySelectorAll('article')].find(row=>row.querySelector('.nm-message-body').textContent===text).getBoundingClientRect().top-node.getBoundingClientRect().top,anchor.text);
+    assert.ok(Math.abs(offset-anchor.offset)<3,`${label} moved reading anchor by ${offset-anchor.offset}px`);
+  };
+  const reading=await getAnchor(null);
+  state.messages=[...state.messages,{...scrollHistory.at(-1),id:'next',at:stamp+200,text:'用户翻阅时收到的新消息'}];
+  await feed.getByText('用户翻阅时收到的新消息').waitFor();
+  await checkAnchor(reading,'incoming message');
+  pass(name+' new messages do not pull a reader back from history');
+
+  const anchor=await getAnchor(75);
+  await feed.getByText('滚动夹具 40',{exact:false}).waitFor();
+  await checkAnchor(anchor,'prepend');
+  pass(name+' prepend preserves the visible history anchor');
+
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('newmark-newmate-open-chat')));
+  await atBottom();
+  assert.equal(await backToBottom.count(),0);
+  pass(name+' an explicit return to an already mounted conversation opens at bottom');
+
+  await page.setViewportSize({width:1000,height:690});
+  await atBottom();
+  await feed.evaluate(node=>{node.scrollTop-=950;});
+  await backToBottom.click();
+  await atBottom();
+  assert.equal(await backToBottom.count(),0);
+  pass(name+' viewport changes and the explicit jump keep the viewport at bottom');
+}
+try{for(const [name,engine] of engines){state.settings.companion=false;if(scrollOnly)state.messages=scrollHistory;const browser=await engine.launch(executablePath?{executablePath}:{});try{const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.locator('.nm-composer textarea').waitFor();
+ if(scrollOnly){await verifyTimeline(page,name);assert.deepEqual(errors,[]);continue;}
  const currentUser=page.locator('.nm-message.user').filter({hasText:'一起安排今天'});
  assert.equal((await currentUser.locator('.nm-message-label').innerText()).trim(),new Date(stamp).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}));assert.equal(await currentUser.locator('.nm-avatar').count(),0);pass(name+' actual user label time only');
  const card=page.locator('.nm-inline-ui'),iframe=card.locator('iframe'),expand=card.getByRole('button',{name:'展开',exact:true}),sourceButton=card.getByRole('button',{name:'源码',exact:true});

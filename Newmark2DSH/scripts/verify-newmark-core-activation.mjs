@@ -102,7 +102,7 @@ const TOOL_NAMES = {
     'memory_lab_root_tags',
     'memory_lab_subtag_tree',
   ],
-  computerUse: ['computer_use', 'screen_capture'],
+  computerUse: ['computer_use'],
   agentApi: ['agent_api_state', 'agent_api_catalog', 'agent_api_tool', 'agent_api_send'],
 };
 
@@ -126,8 +126,8 @@ try {
     both.rows.map((row) => `${row.key}:${row.origin}`).join(', '),
   );
   check(
-    'the five components register thirty-eight tools on a legacy host',
-    both.tools.size === 38,
+    'the five components register thirty-seven tools on a legacy host',
+    both.tools.size === 37,
     `registered: ${[...both.tools.keys()].join(', ')}`,
   );
   for (const name of TOOL_NAMES.memoryLab) check(`MemoryLab registers ${name}`, both.tools.has(name));
@@ -135,32 +135,24 @@ try {
   for (const name of TOOL_NAMES.agentApi) check(`agent-api registers ${name}`, both.tools.has(name));
   const provider = { providerName: undefined };
   const recent = await mountCore({ packagesDir, root: LIVE_ROOT, services: { computerUse: provider } });
-  const staleCapture = recent.tools.get('screen_capture');
-  const staleDesktop = recent.tools.get('computer_use');
-  check('an inactive official registry preserves physical capture and desktop actions',
-    Boolean(staleCapture) && staleDesktop.parameters.properties.action.enum.includes('sweep'));
-  provider.providerName = 'dsh-cua';
-  const staleRead = await staleCapture.execute({ target: 'desktop' });
-  const staleInput = await staleDesktop.execute({ action: 'click', mouse_mode: 'real', dry_run: true });
-  check('cached fallback definitions yield before the catalogue refreshes',
-    staleRead.code === 'official_cu_active' && staleInput.code === 'virtual_desktop_required');
-  await new Promise((resolve) => setTimeout(resolve, 650));
   const virtualCu = recent.tools.get('computer_use');
   const publishedActions = virtualCu.parameters.properties.action.enum;
-  check(
-    'the ComputerUse tool exposes virtual desktop lifecycle and app observation',
-    ['takeover_start', 'takeover_stop', 'app_observe'].every((name) => publishedActions.includes(name))
-      && virtualCu.parameters.properties.mouse_mode.enum.join() === 'virtual',
-  );
-  const realRequest = await virtualCu.execute({ action: 'click', mouse_mode: 'real', dry_run: true });
-  check('the plugin rejects physical desktop takeover and publishes no physical capture or relative motion',
-    realRequest.code === 'virtual_desktop_required' && !publishedActions.includes('sweep') && !recent.tools.has('screen_capture'));
-  provider.providerName = undefined;
-  const staleVirtual = await virtualCu.execute({ action: 'click', mouse_mode: 'real', dry_run: true });
-  check('a cached virtual route stays isolated while fallback becomes available', staleVirtual.code === 'virtual_desktop_required');
-  await new Promise((resolve) => setTimeout(resolve, 650));
-  check('unloading the official provider restores the legacy schemas',
-    recent.tools.has('screen_capture') && recent.tools.get('computer_use').parameters.properties.action.enum.includes('sweep'));
+  const privateCu = recent.provided.get('newmarkComponents').newMateDesktopTools;
+  check('the host publishes virtual lifecycle and observation, while NewMate receives private capture',
+    ['takeover_start', 'takeover_stop', 'app_observe'].every(name => publishedActions.includes(name))
+      && virtualCu.parameters.properties.mouse_mode.enum.join() === 'virtual'
+      && !recent.tools.has('screen_capture') && Boolean(privateCu.screen_capture));
+  const ordinary = { agent: { session: { id: 'fixture-dsh-conversation' } } };
+  for (const providerName of ['dsh-cua', undefined]) {
+    provider.providerName = providerName;
+    const realRequest = await virtualCu.execute({ action: 'takeover_start', mouse_mode: 'real' }, ordinary);
+    check('an ordinary session cannot take over the real desktop with or without official CU',
+      realRequest.code === 'virtual_desktop_required'
+        && recent.tools.get('computer_use') === virtualCu && !publishedActions.includes('sweep'));
+  }
+  const forged = await privateCu.computer_use.execute({ action: 'takeover_start', mouse_mode: 'real', owner_id: 'newmate' }, ordinary);
+  check('the private tool rejects an ordinary session even if arguments claim the NewMate owner',
+    forged.outcome.value.code === 'newmate_desktop_scope_required');
   check('each of the six parts contributes its own index injection', both.taps.length === 6, `count: ${both.taps.length}`);
 
   const page = both.html();

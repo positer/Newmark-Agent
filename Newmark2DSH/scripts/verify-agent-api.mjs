@@ -2347,7 +2347,7 @@ check(
 console.log('');
 console.log('# lib/llm-seam.js — the bounded retry for transient provider failures');
 
-const FAST_RETRY = { maxAttempts: 4, initialDelayMs: 1, maxDelayMs: 2, jitterRatio: 0 };
+const FAST_RETRY = { ...seam.DEFAULT_RETRY, initialDelayMs: 1, maxDelayMs: 2 };
 
 /** Drive the real `createLlmStreamFn` against a scripted `llm` service and collect the events. */
 async function driveSeam(script, { retry = FAST_RETRY, signal } = {}) {
@@ -2490,11 +2490,12 @@ check(
   `calls=${eagerRefusal.calls.length} type=${eagerRefusal.first?.type}`,
 );
 check(
-  'the delay is the provider policy shape — exponential from initialDelayMs, capped, and jittered',
-  seam.retryDelayMs(1, seam.DEFAULT_RETRY, () => 0.5) === 500
-    && seam.retryDelayMs(2, seam.DEFAULT_RETRY, () => 0.5) === 1000
-    && seam.retryDelayMs(99, seam.DEFAULT_RETRY, () => 0.5) === 10_000,
-  [1, 2, 99].map((n) => seam.retryDelayMs(n, seam.DEFAULT_RETRY, () => 0.5)).join(','),
+  'the default allows five retries with exact exponential delays starting at 500 ms',
+  seam.DEFAULT_RETRY.maxAttempts === 6
+    && [500, 1000, 2000, 4000, 8000].every((delay, index) =>
+      seam.retryDelayMs(index + 1, seam.DEFAULT_RETRY, () => 0) === delay
+      && seam.retryDelayMs(index + 1, seam.DEFAULT_RETRY, () => 1) === delay),
+  [1, 2, 3, 4, 5].map((n) => seam.retryDelayMs(n)).join(','),
 );
 check(
   'DSH own retryable set is what this retries, no more and no less',

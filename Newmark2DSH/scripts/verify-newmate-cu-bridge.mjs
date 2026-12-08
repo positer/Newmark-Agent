@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createNewMate, NEWMATE_CU_OWNER } from '../packages/newmark-core/components/newmate/component.js';
 import { createOfficialCuaBridge } from '../packages/newmark-core/components/newmate/lib/official-cua-bridge.js';
+import { createNativeWebFallback } from '../packages/newmark-core/components/newmate/lib/native-web.js';
 import { createAgentApi } from '../packages/newmark-core/components/agent-api/component.js';
 import { visualToolContent } from '../packages/newmark-core/components/agent-api/lib/visual.js';
 import { computerUseOwner, withComputerUseOwner } from '../packages/newmark-core/lib/cu-caller.js';
@@ -83,11 +84,20 @@ try {
   const questionHandlers = [];
   let releaseInputsCount = 0;
   let officialActive = true;
+  let webRequestContext;
+  let webEnabled = true;
   const origin = { id: 'origin-ptc-agent', session: { id: 'origin-ptc-agent', header: { cwd: root, agentPreset: 'dev' } } };
   const sideAgent = {
     id: 'newmate-cua-fixture',
     options: { provider: 'deepseek', model: 'deepseek-chat' },
-    session: { id: 'newmate-cua-fixture', header: { cwd: root, agentPreset: 'standard' } },
+    session: {
+      id: 'newmate-cua-fixture', header: { cwd: root, agentPreset: 'standard' },
+      requestContext: () => webRequestContext,
+      append(type, value) {
+        assert.equal(type, 'request/context');
+        webRequestContext = value;
+      },
+    },
     async runMaintenance(fn) {
       return fn(new AbortController().signal);
     },
@@ -133,8 +143,12 @@ try {
       }
       return undefined;
     },
-    on(event, handler) {
-      if (event === 'user-questions/request') questionHandlers.push(handler);
+    on(event, handler, options) {
+      if (event === 'user-questions/request') {
+        assert.equal(options?.global, true);
+        assert.equal(options?.prepend, true);
+        questionHandlers.unshift(handler);
+      }
       return () => {};
     },
     systemPrompt: {
@@ -153,12 +167,26 @@ try {
       },
       get(name, scope) {
         if (scope === sideAgent && name === 'cua_run_code') return cuaToolDef;
+        if (scope === sideAgent && webEnabled && ['web_search', 'web_fetch'].includes(name)) {
+          return { name, description: 'Native web tool', parameters: { type: 'object', properties: {
+            [name === 'web_search' ? 'queries' : 'url']: { type: name === 'web_search' ? 'array' : 'string' },
+          } } };
+        }
         return undefined;
       },
       async execute(input) {
         const call = input.calls[0];
         const parsed = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments;
         toolCallsSeen.push({ name: call.name, arguments: parsed, agent: input.agent });
+        if (call.name === 'web_search' || call.name === 'web_fetch') {
+          assert.equal(input.agent, sideAgent);
+          assert.ok(input.signal instanceof AbortSignal);
+          assert.equal(sideAgent.session.requestContext().provider, 'deepseek');
+          const result = call.name === 'web_search'
+            ? { isError: false, value: { sources: [{ url: 'https://example.com', summary: 'source' }] }, content: [{ type: 'text', text: 'native citation' }] }
+            : { isError: true, error: { code: 'WEB_INVALID_URL', message: 'native refused URL' } };
+          return { results: [{ callId: call.id, result }], additionalContexts: [] };
+        }
         if (call.name === 'agent_api_send') {
           const val = await apiSendTool.execute(parsed, { agent: input.agent, signal: input.signal });
           return {
@@ -239,6 +267,9 @@ try {
   }
   const pendingQ = mate.pendingQuestion();
   check('CUA consent question is forwarded into mate.ask with exact option labels', Boolean(pendingQ) && pendingQ.options.some((o) => o.label === 'Allow once'));
+  check('approval only accepts host choices, not free-text answers', pendingQ.approval === true &&
+    pendingQ.allowsManual === false && mate.answerQuestion({ id: pendingQ.id, text: 'Allow once' }).ok === false &&
+    mate.pendingQuestion()?.id === pendingQ.id);
   check('pet switches to confused while waiting on user question', expressions.some((e) => e.name === 'confused'));
   const answered = mate.answerQuestion({ id: pendingQ.id, label: 'Allow once' });
   check('mate.answerQuestion unblocks the CUA consent flow', answered.ok === true);
@@ -280,9 +311,59 @@ try {
   });
   await autoMate.tick();
   check(
-    'autonomous check-in receives neither official CUA nor plugin CU tools',
-    autoCaptured.length === 1 && !autoCaptured[0].allow.some((n) => ['cua', 'cua_run_code', 'computer_use', 'screen_capture'].includes(n)),
+    'autonomous check-in receives neither desktop nor web tools',
+    autoCaptured.length === 1 && !autoCaptured[0].allow.some((n) => ['cua', 'cua_run_code', 'computer_use', 'screen_capture', 'newmate_search', 'newmate_fetch'].includes(n)),
   );
+
+  officialActive = false;
+  const web = await officialCua.prepareWeb();
+  const search = await web.newmate_search.execute({ queries: ['fixture'] });
+  const fetch = await web.newmate_fetch.execute({ url: 'file:///not-allowed' });
+  check('web aliases preserve native schemas and work with official CU disabled',
+    Boolean(web.newmate_search.parameters.properties.queries && web.newmate_fetch.parameters.properties.url));
+  check('native citation content, provider metadata and classified errors survive aliasing',
+    search.outcome.content[0].text === 'native citation' &&
+    search.outcome.value.sources[0].summary === 'source' &&
+    fetch.outcome.error.code === 'WEB_INVALID_URL');
+  webEnabled = false;
+  check('web tools unavailable on the host are absent from the scoped catalog',
+    Object.keys(await officialCua.prepareWeb()).length === 0);
+
+  const nativeModules = {
+    'dsh-tool-web': {
+      Config: options => options,
+      apply(ctx, options) {
+        assert.deepEqual({ search: options.search, fetch: options.fetch }, { search: false, fetch: true });
+        let ready = false;
+        ctx.on('agent/created', async () => { ready = await ctx.web.fetchReady(); });
+        ctx.tools.include({ get: name => ready && name === 'web_fetch' ? {
+          name, description: 'Native HTTP fetch', timeoutMs: 1000,
+          parameters: { type: 'object', properties: { url: { type: 'string' } } },
+          execute: (args, execution) => ctx.web.fetch(args, execution.signal),
+          output: { render: (_, value) => [{ type: 'text', text: value.body }] },
+        } : undefined });
+      },
+    },
+    'dsh-web-fetch-http': {
+      Config: options => options,
+      apply(ctx) {
+        ctx.web.registerFetchProvider({
+          available: () => true,
+          fetch: async ({ url }, signal) => {
+            assert.equal(url, 'https://example.com/');
+            assert.ok(signal instanceof AbortSignal);
+            return { statusCode: 200, body: 'Example Domain' };
+          },
+        });
+      },
+    },
+  };
+  const fallback = await createNativeWebFallback({ ctx: {}, loadHostModule: async name => nativeModules[name] });
+  const fallbackTools = await fallback(sideAgent, { provider: 'deepseek', model: 'deepseek-chat' }, {});
+  const fallbackResult = await fallbackTools.newmate_fetch.execute({ url: 'https://example.com/' });
+  check('when the preset and Web service are absent, the private tool executes the native HTTP provider and renderer',
+    Object.keys(fallbackTools).join() === 'newmate_fetch' &&
+    fallbackResult.outcome.value.statusCode === 200 && fallbackResult.outcome.content[0].text === 'Example Domain');
 
   await officialCua.dispose();
   console.log(`PASS ${checks}/${checks} NewMate CU bridge checks passed`);

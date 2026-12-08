@@ -29,20 +29,29 @@ internal static class NewMateMenuProbe {
                     if (menu != null && menu.Ready) break;
                     await Task.Delay(50);
                 }
-                if (menu == null) throw new Exception("Capsule host did not initialize");
+                if (menu == null || !menu.Ready) throw new Exception("Capsule host did not initialize");
+                var web = (WebView2)typeof(DshPetMenu).GetField("web", flags).GetValue(menu);
+                string singleSurface = await web.CoreWebView2.ExecuteScriptAsync(
+                    "(() => { const s=getComputedStyle(document.querySelector('[data-newmate-capsule]')); return s.opacity==='1' && s.transform==='none' && !/opacity|transform|all/.test(s.transitionProperty); })()");
+                if (singleSurface != "true") throw new Exception("The WebView animates a second surface inside the native capsule");
 
                 // 1. Trigger right-click to open capsule
+                Size readySize = menu.Size;
+                Region readyRegion = menu.Region;
                 typeof(DesktopPet).GetMethod("OnMouseUp", flags).Invoke(pet, new object[] {
                     new MouseEventArgs(MouseButtons.Right, 1, pet.Width / 2, pet.Height / 2, 0)
                 });
+                bool fadedIn = false;
                 for (int i = 0; i < 80; i++) {
+                    if (menu.Size != readySize || !Object.ReferenceEquals(menu.Region, readyRegion))
+                        throw new Exception("Capsule bounds or clip changed mid-animation on the warmed document");
+                    if (menu.Opacity > 0 && menu.Opacity < 0.99) fadedIn = true;
                     if (menu.Open && Math.Abs(menu.Opacity - 1.0) < 0.05) break;
-                    await Task.Delay(30);
+                    await Task.Delay(15);
                 }
-                if (!menu.Open || Math.Abs(menu.Opacity - 1.0) > 0.1) throw new Exception("Capsule did not animate open to Opacity=1");
-                Console.WriteLine("PASS right-click animates capsule input open");
+                if (!fadedIn || !menu.Open || Math.Abs(menu.Opacity - 1.0) > 0.1) throw new Exception("Capsule did not animate open to Opacity=1");
+                Console.WriteLine("PASS right-click fades in a single surface with stable bounds and clip");
 
-                var web = (WebView2)typeof(DshPetMenu).GetField("web", flags).GetValue(menu);
                 var navCount = 0;
                 web.CoreWebView2.NavigationCompleted += delegate { navCount++; };
 

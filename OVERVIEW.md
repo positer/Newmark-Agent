@@ -1,5 +1,17 @@
 # Newmark Agent Overview
 
+## 2026-12-08 NewMate 原生网页与消息界面
+
+- NewMate 复用 DSH 的搜索和网页抓取工具。聊天消息、输入框和授权弹窗随宿主切换亮暗主题，代码块标题随正文滚动。 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)
+
+## 2026-12-08 NewMate 桌面操作与重试
+
+- NewMate 提供宿主授权的官方 CU 与轮次私有的内置实体桌面 CU。普通 DSH 的内置 CU 仅接管虚拟桌面。模型请求遇到瞬时错误时以 0.5 秒开始退避，间隔逐次翻倍，最多重试五次。 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)
+
+## 2026-12-08 桌宠快捷输入动画合成
+
+- Windows 右键快捷输入框统一在原生窗口上做弹出和收起动效，保持动画中的尺寸及裁切稳定。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 Newmark2DSH 桌宠胶囊输入框极简平面化（0.3.108）
 
 - 精简桌宠右键胶囊输入框为极简平面化 DSH 风格（移除 `↵` 回车角标及多余光效，仅保留平面绿点、提示文字与输入框本体），详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

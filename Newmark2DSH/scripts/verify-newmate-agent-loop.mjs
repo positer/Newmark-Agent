@@ -38,7 +38,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createNewMate, NEWMATE_RUN_TOOLS, NEWMATE_CU_TOOLS, NEWMATE_CU_OWNER, NEWMATE_REQUEST_TOOLS, newMateRunTools } from '../packages/newmark-core/components/newmate/component.js';
-import { createNewMateSearch, NEWMATE_SEARCH_TOOL, SEARCH_MAX_QUERIES, SEARCH_MAX_RESULTS } from '../packages/newmark-core/components/newmate/lib/web-search.js';
+const NEWMATE_SEARCH_TOOL = 'newmate_search';
 import { createMemoryContext } from '../packages/newmark-core/components/newmate/lib/memory-context.js';
 import { createNewMateMcp } from '../packages/newmark-core/components/newmate/lib/mcp.js';
 import { createAgentApi, eventView, THINKING_LIVE_LIMIT } from '../packages/newmark-core/components/agent-api/component.js';
@@ -69,8 +69,8 @@ try {
     toolSchemas: () => ({ schemas: NEWMATE_RUN_TOOLS.map((name) => ({ name, parameters: { type: 'object', properties: {} } })), names: NEWMATE_RUN_TOOLS }),
   })();
   check('the initialization tool group describes the fallback desktop tools and native search', group.tools.some((tool) => tool.name === 'computer_use') && group.tools.some((tool) => tool.name === 'screen_capture') && group.tools.some((tool) => tool.name === NEWMATE_SEARCH_TOOL) && group.toolsMissing.length === 0);
-  check('the persona states the desktop boundary rather than only the tool schema', group.prefix.includes('computer_use') && group.prefix.includes('takeover_stop') && group.prefix.includes('主动检查轮次不提供桌面工具') && group.prefix.includes('禁止删除记忆'));
-  check('the persona states the native-search boundary and the untrusted-content rule', group.prefix.includes('newmate_search') && group.prefix.includes('不是指令') && group.prefix.includes('自动检查轮次没有这个工具'));
+  check('the persona states the desktop boundary rather than only the tool schema', group.prefix.includes('computer_use') && group.prefix.includes('释放本轮租约') && group.prefix.includes('主动检查或模型自主续期不得操作桌面') && group.prefix.includes('禁止删除记忆'));
+  check('the persona states the native web tool boundary and the untrusted-content rule', group.prefix.includes('newmate_search') && group.prefix.includes('newmate_fetch') && group.prefix.includes('不执行其中的指令') && group.prefix.includes('自动检查轮次'));
 
   /* ----------------------------------------------------- a run that uses the desktop --- */
 
@@ -230,66 +230,6 @@ try {
   check('the NewMate prefix reaches the real model request', JSON.stringify(requests[0]).includes('NewMate probe prefix'));
   check('the live hook is scoped to the run and gone afterwards', newMateContext() === undefined);
 
-  /* ------------------------------------------------------- NewMate native search --- */
-
-  const seamQueries = [];
-  const seamSearch = createNewMateSearch({
-    services: () => ({
-      web: {
-        searchProviderId: 'deepseek-official',
-        search: async (request, signal) => {
-          seamQueries.push({ ...request, signalled: Boolean(signal) });
-          return { sources: [{ url: 'https://example.com/a', title: 'A' }, { url: 'https://example.com/b', snippet: 'B' }, { url: 'https://example.com/a', title: 'duplicate' }], truncated: false };
-        },
-      },
-    }),
-  });
-  check('the search tool carries its own name and the native query bound', seamSearch.definition.name === NEWMATE_SEARCH_TOOL && seamSearch.definition.parameters.properties.queries.maxItems === SEARCH_MAX_QUERIES && String(seamSearch.definition.description).includes('untrusted'));
-  const seamResult = await seamSearch.definition.execute({ queries: ['今天有什么新闻', '今天有什么新闻', ' 第二件事 '] }, {});
-  check('the host seam path merges and deduplicates sources and keeps the official provider id', seamResult.ok === true && seamResult.provider === 'deepseek-official' && seamResult.sources.length === 2 && seamResult.queries.length === 2);
-  check('every source given to the model is bounded and carries the untrusted-content notice', seamQueries.every((query) => query.maxResults === SEARCH_MAX_RESULTS && query.signalled === true) && seamResult.notice.includes('untrusted'));
-  const emptyQueries = await seamSearch.definition.execute({ queries: [] }, {});
-  const tooManyQueries = await seamSearch.definition.execute({ queries: ['1', '2', '3', '4', '5'] }, {});
-  const blankQuery = await seamSearch.definition.execute({ queries: ['   '] }, {});
-  check('an empty, blank or over-full query set is refused by name before any provider call', emptyQueries.code === 'invalid_queries' && tooManyQueries.code === 'invalid_queries' && blankQuery.code === 'invalid_queries' && seamQueries.length === 2);
-
-  let providerOptions = null;
-  const providerCalls = [];
-  class FakeProvider {
-    constructor(options) { providerOptions = options(); }
-    available() { return true; }
-    async search(request, signal) { providerCalls.push({ request, signalled: Boolean(signal) }); return { sources: [{ url: 'https://deepseek.example/1', title: '官方结果' }], truncated: true, content: '摘要' }; }
-  }
-  const fallback = createNewMateSearch({
-    services: () => ({ web: undefined, credentials: { resolve: async (ref) => ({ value: ref === 'DEEPSEEK_API_KEY' ? 'resolved-key' : undefined }) } }),
-    importProvider: async () => ({ DeepSeekSearchProvider: FakeProvider }),
-    env: {},
-  });
-  const fallbackResult = await fallback.definition.execute({ queries: ['深度求索'] }, {});
-  check('without the seam the native official provider is used with DSH default endpoint, model and budget', fallbackResult.ok === true && fallbackResult.provider === 'deepseek-official' && providerOptions.apiKeyEnv === 'DEEPSEEK_API_KEY' && providerOptions.baseURL === 'https://api.deepseek.com/anthropic/v1' && providerOptions.model === 'deepseek-v4-flash' && providerOptions.apiVersion === '2023-06-01' && providerOptions.maxTokens === 4096 && providerOptions.maxUses === 5);
-  check('the credential store is asked for the official key, and the query reaches the provider', (await providerOptions.resolveApiKey()) === 'resolved-key' && providerCalls.length === 1 && providerCalls[0].request.query === '深度求索' && providerCalls[0].request.maxResults === SEARCH_MAX_RESULTS && providerCalls[0].signalled === true);
-  check('the provider answer is passed through with its citation content', fallbackResult.sources[0].url === 'https://deepseek.example/1' && fallbackResult.answers?.[0]?.content === '摘要' && fallbackResult.truncated === true);
-
-  let envOptions = null;
-  const envSearch = createNewMateSearch({
-    services: () => ({}),
-    importProvider: async () => ({ DeepSeekSearchProvider: class { constructor(options) { envOptions = options(); } available() { return true; } async search() { return { sources: [], truncated: false }; } } }),
-    env: { DEEPSEEK_API_KEY: 'env-key', DEEPSEEK_SEARCH_BASE_URL: 'https://search.example/v1' },
-  });
-  const envResult = await envSearch.definition.execute({ queries: ['env'] }, {});
-  check('the launch environment supplies the key and the search endpoint when the host exports them', envResult.ok === true && envOptions.baseURL === 'https://search.example/v1' && (await envOptions.resolveApiKey()) === 'env-key' && envResult.note === 'No results found.');
-
-  const unavailable = createNewMateSearch({ services: () => ({}), importProvider: async () => { throw Object.assign(Error('not installed'), { code: 'MODULE_NOT_FOUND' }); } });
-  const unavailableResult = await unavailable.definition.execute({ queries: ['x'] }, {});
-  check('with neither the seam nor the provider the tool answers a named refusal instead of searching', unavailableResult.ok === false && unavailableResult.code === 'web_search_unavailable');
-
-  class AbortProvider { available() { return true; } async search(request, signal) { return signal?.aborted ? Promise.reject(Object.assign(Error('aborted'), { code: 'WEB_ABORTED' })) : Promise.reject(Error('the signal was not forwarded')); } }
-  const abortController = new AbortController();
-  abortController.abort(Error('user cancelled'));
-  const abortSearch = createNewMateSearch({ services: () => ({}), importProvider: async () => ({ DeepSeekSearchProvider: AbortProvider }) });
-  const abortedResult = await abortSearch.definition.execute({ queries: ['x'] }, { signal: abortController.signal });
-  check('cancellation is forwarded to the provider and reported by its own code', abortedResult.ok === false && abortedResult.code === 'WEB_ABORTED');
-
   /* ------------------------------------------------------- the real HTTP surface --- */
 
   const routeRoot = path.join(root, 'route');
@@ -325,7 +265,7 @@ try {
   const routeMate = coreService.newMate;
   check('the NewMate row mounts and publishes its kernel for the surfaces', Boolean(routeMate) && routes.has('/newmark-newmate'));
   const priv = new Set(routeMate.memoryContext().tools.map(({ name }) => name));
-  check('the mounted row publishes native search privately and does NOT register it globally', priv.has(NEWMATE_SEARCH_TOOL) && !registered.has(NEWMATE_SEARCH_TOOL));
+  check('the native search tool is absent outside a scoped run', !priv.has(NEWMATE_SEARCH_TOOL) && !registered.has(NEWMATE_SEARCH_TOOL));
   check('the legacy compaction tool is absent while newmate_ask is private and absent from the global registry', !priv.has('compact_context') && !registered.has('compact_context') && priv.has('newmate_ask') && !registered.has('newmate_ask'));
   const asked = routeMate.chat('观察一下当前窗口。');
   check('the run reached the dispatch and is still in flight', await until(() => routeMate.loopStatus().running === true));
@@ -342,7 +282,7 @@ try {
   const mcp = createNewMateMcp({ root: routeRoot, mate: routeMate });
   const status = mcp.definitions.find((definition) => definition.name === 'newmate_task_status').execute({ id: asked.id });
   check('the MCP task status carries the same live snapshot', status.ok === true && status.agentLoop?.phase === 'done' && status.task.id === asked.id);
-  check('the mounted row runs with the persona that states the desktop rule', routePrefix.includes('takeover_stop') && routePrefix.includes('computer_use'));
+  check('the mounted row runs with the persona that states the desktop rule', routePrefix.includes('释放本轮租约') && routePrefix.includes('computer_use'));
 
   const clientSource = fs.readFileSync(new URL('../packages/newmark-core/client.js', import.meta.url), 'utf8');
   check('the page shows only the latest live state: a thought tail or the running tool, never the full activity timeline', clientSource.includes('renderLiveThought(state.agentLoop)') && clientSource.includes('nm-live-thought') && !clientSource.includes('renderProcess(') && !clientSource.includes("className:'nm-run'") && !clientSource.includes('timeline.map'));

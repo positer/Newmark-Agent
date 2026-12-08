@@ -21,6 +21,10 @@ const check = (name, value) => { assert.ok(value, name); console.log(`ok ${++che
 const envelope = normalizeReply(JSON.stringify({ text: '## 结论\n- 已在 code 工作区建好对话\n- 回执 ok', plain: '已建好对话，回执 ok', notify: true, topic: 'workspace' }));
 check('the envelope yields both versions', envelope.protocol === true && envelope.rich.startsWith('## 结论') && envelope.plain === '已建好对话，回执 ok');
 const derived = normalizeReply('**完成**：两个文件已更新');
+const fencedReply = '\x60\x60\x60json\n' + JSON.stringify({ text: '## 完成\n- 已核对', plain: '已核对' }) + '\n\x60\x60\x60';
+check('a fenced reply envelope renders as Markdown prose', normalizeReply(fencedReply).rich === '## 完成\n- 已核对');
+const ordinaryJson = '\x60\x60\x60json\n{"text":"example payload"}\n\x60\x60\x60';
+check('an ordinary JSON example remains a fenced code block', normalizeReply(ordinaryJson).rich === ordinaryJson);
 check('a model that ignores the envelope still yields a plain version', derived.protocol === false && derived.rich.includes('**') && derived.plain === '完成：两个文件已更新');
 check('toPlain strips fences, emphasis and list markers', toPlain('```js\nconst a = 1\n```\n- **重点**：已 *完成*') === '重点：已 完成' || toPlain('- **重点**：已 *完成*').includes('重点'));
 check('toPlain shortens a long paragraph', toPlain('这是一句话。'.repeat(40)).length <= 81);

@@ -51,7 +51,7 @@ check('stopping the companion settles a waiting question as aborted', (await sto
 const indexSource = fs.readFileSync(new URL('../packages/newmark-core/components/newmate/index.js', import.meta.url), 'utf8');
 const clientSource = fs.readFileSync(new URL('../packages/newmark-core/client.js', import.meta.url), 'utf8');
 const persona = fs.readFileSync(new URL('../packages/newmark-core/components/newmate/lib/persona.js', import.meta.url), 'utf8');
-check('the mounted row registers the ask tool and publishes the pending question', indexSource.includes('createAskTool(mate)') && indexSource.includes('question:mate.pendingQuestion()') && indexSource.includes("case 'answer-question'"));
+check('the mounted row registers the ask tool and publishes the pending question', indexSource.includes('createAskTool(mate)') && /question:\s*mate\.pendingQuestion\(\)/.test(indexSource) && indexSource.includes("case 'answer-question'"));
 check('the page draws the option block and posts the answer', clientSource.includes("className:'nm-question'") && clientSource.includes("className:'nm-option'") && clientSource.includes("action:'answer-question'") && clientSource.includes('renderQuestion(state.question)'));
 check('the persona states the ask boundary', persona.includes('newmate_ask') && persona.includes('2–6'));
 

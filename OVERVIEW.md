@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-08 Newmark2DSH 桌宠胶囊输入框极简平面化（0.3.108）
+
+- 精简桌宠右键胶囊输入框为极简平面化 DSH 风格（移除 `↵` 回车角标及多余光效，仅保留平面绿点、提示文字与输入框本体），详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 Newmark2DSH 插件配置页多级菜单与桌宠胶囊输入（0.3.107）
 
 - `Newmark2DSH` 插件配置页与 NewMate 设置页改由共享 `CONFIG_MENU` 多级设置菜单驱动（4 个一级分类、8 个聚焦二级子页及面包屑/组内标签），共享桌宠右键改为弹出无按钮胶囊输入框（`Enter` 发送、`Shift+Enter` 换行、点击外部自动收起并平滑过渡动效），并完成 WebView2 真实交互及 Playwright 真浏览器多主题响应式回归，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

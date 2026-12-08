@@ -66,8 +66,10 @@ assert.ok(nmIndexSource.includes("companionPetEvents().inputs") && nmIndexSource
 const dpSource = fs.readFileSync(path.join(lib, 'desktop-pet.js'), 'utf8');
 assert.ok(dpSource.includes("right_click:'capsule-input'") && dpSource.includes("'pet-inputs.json'"), 'desktop-pet.js contract and session cleanup cover pet-inputs.json');
 
-// Also verify desktop-menu.html is buttonless and implements Enter / Shift+Enter / IME / Escape
+// Also verify desktop-menu.html is buttonless, has no enter hint badge, and implements Enter / Shift+Enter / IME / Escape
 const htmlSource = fs.readFileSync(path.join(lib, 'desktop-menu.html'), 'utf8');
 assert.ok(!/<button\b/i.test(htmlSource), 'capsule HTML must contain zero buttons');
+assert.ok(!htmlSource.includes('capsule-hint') && !htmlSource.includes('↵'), 'capsule HTML must remove enter hint badge');
+assert.ok(htmlSource.includes('capsule-dot') && htmlSource.includes('capsule-input') && htmlSource.includes('placeholder='));
 assert.ok(htmlSource.includes('event.shiftKey') && htmlSource.includes('isComposing') && htmlSource.includes("kind: 'submit'") && htmlSource.includes("kind: 'close'"));
-console.log('PASS buttonless capsule HTML, contract, and host input bridge checks');
+console.log('PASS flat buttonless capsule HTML, contract, and host input bridge checks');

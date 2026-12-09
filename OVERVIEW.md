@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-09 NewMate 工具族配置增量升级
+
+- NewMate 挂载时核对两份配置与发布目录，只增补新成员。预设系统提示内置两类配置协议。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-08 修复 NewMate 发送按钮深浅色悬停对比度问题（0.3.114）
 
 - 修复 `.nm-send`（含发送与添加待办按钮）在浅色与深色模式下悬停及禁用态被 `.nm-page button:hover` 覆盖导致文字与背景对比度消失的缺陷，并补齐 Playwright 深浅色悬停对比度校验，详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

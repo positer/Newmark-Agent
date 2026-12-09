@@ -114,9 +114,27 @@ try {
   check('foreground chat cancels the idle generation and rejects its late result',
     refreshSignal.aborted && mate.companionHints().includes('天琴项目如何？') && !mate.companionHints().includes('过期结果甲'));
   const client = fs.readFileSync(new URL('../packages/newmark-core/client.js', import.meta.url), 'utf8');
-  check('the top-bar rotates stable list updates independently of the polling response',
-    client.includes('hints[hintIndex % hints.length]') && client.includes('[hintKey, state.settings.companion]')
-      && !client.includes('双击桌宠来聊聊'));
+  const greetingSource = client.slice(client.indexOf('const NEWMATE_GREETINGS'), client.indexOf('function NewMatePanel'));
+  const greeting = new Function(greetingSource + 'return newMateGreeting;')();
+  const at = (day, hour, minute, locale) => greeting(new Date(2026, 11, day, hour, minute), locale);
+  check('the NewMate subtitle uses the date-based greeting independently of host hints',
+    client.includes("h('span',{className:'nm-subtitle'},subtitle)")
+      && client.includes('newMateGreeting(new Date(), language)')
+      && !client.includes('hintIndex') && !client.includes('state.companionHints'));
+  for (const locale of ['zh', 'en']) {
+    const periodStarts = [5, 11, 14, 18];
+    check(`the ${locale} greeting changes at local time-slot boundaries`,
+      periodStarts.every(hour => at(10, hour - 1, 59, locale) !== at(10, hour, 0, locale))
+        && at(10, 4, 59, locale) === at(10, 18, 0, locale)
+        && at(10, 11, 0, locale) === at(10, 13, 59, locale));
+    check(`the ${locale} greetings rotate daily across the year boundary`,
+      periodStarts.every(hour => {
+        const week = Array.from({ length: 7 }, (_, index) => at(27 + index, hour, 0, locale));
+        return new Set(week).size === 7 && at(34, hour, 0, locale) === week[0];
+      }) && at(31, 23, 59, locale) !== at(32, 0, 0, locale));
+  }
+  check('both languages expose their matching greeting', at(10, 5, 0, 'zh') === '早上好！'
+    && at(10, 5, 0, 'en') === 'Good morning!');
 
   const requests = [], refreshes = [], measurements = [];
   const stream = async function* (request) {

@@ -1,5 +1,9 @@
 # Newmark Agent Overview
 
+## 2026-12-09 NewMate 小标题
+
+- NewMate 陪伴小标题按设备本地时段和日期选取一条问候。源码、回归脚本与本机安装核验见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
+
 ## 2026-12-09 NewMate 工具族配置增量升级
 
 - NewMate 挂载时核对两份配置与发布目录，只增补新成员。预设系统提示内置两类配置协议。详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。

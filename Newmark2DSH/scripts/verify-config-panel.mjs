@@ -187,6 +187,8 @@ if (!fs.existsSync(pluginManager)) {
   console.log('  suppression cannot be checked against it. NOT a pass.');
 } else {
   const shell = fs.readFileSync(pluginManager, 'utf8');
+  const seat = shell.search(/renderSlot\(\s*["'`]plugins\.bundle\.config["'`]/);
+  const rows = shell.search(/RowsSection,\s*\{/);
   console.log('');
   console.log('# the shell premises');
 
@@ -198,13 +200,13 @@ if (!fs.existsSync(pluginManager)) {
   );
   check(
     'the bundle page still renders the config seat and the rows section',
-    /renderSlot\("plugins\.bundle\.config"/.test(shell) && /RowsSection,\s*\{/.test(shell),
+    seat >= 0 && rows >= 0,
     'DSH restructured the bundle page: the panel seat or the rows section moved, so the ' +
       'suppression may no longer be scoped to this page.',
   );
   check(
     'the config seat is still rendered before the rows on that page',
-    shell.indexOf('plugins.bundle.config') < shell.indexOf('RowsSection, {'),
+    seat >= 0 && seat < rows,
     'DSH reordered the bundle page. The rule does not depend on order, but this ordering ' +
       'is what the panel was designed against, so a change is worth looking at.',
   );

@@ -475,13 +475,15 @@ try {
 
   const cuRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nmc-faillog-cu-'));
   const cuMount = await mountCore({ packagesDir, root: cuRoot, components: { memoryLab: false } });
-  const cuTool = cuMount.tools.get('computer_use');
+  const { withComputerUseOwner } = await import('../packages/newmark-core/lib/cu-caller.js');
+  const cuTool = cuMount.provided.get('newmarkComponents').newMateDesktopTools.computer_use;
+  const runPrivate = async args => (await withComputerUseOwner('newmate', () => cuTool.execute(args))).outcome.value;
   const cuLogPath = path.join(cuRoot, ERROR_LOG_FILENAME);
 
   /* A target id that was never handed out. The backend refuses before it touches a lane, a
    * pointer, a window or the lease — `lib/win32.js` resolves the id first — so this drives a
    * real backend failure with no side effect on the desktop. */
-  const refused = await cuTool.execute({ action: 'click', target_id: 'newmark-gate-no-such-target', x: 1, y: 1 });
+  const refused = await runPrivate({ action: 'click', target_id: 'newmark-gate-no-such-target', x: 1, y: 1 });
   const refusedCode = String(refused?.code || refused?.error_code || '');
   const cuLines = lines(cuLogPath);
   check(
@@ -501,7 +503,7 @@ try {
   );
 
   /* The other direction, on the same mount: a backend call that SUCCEEDS must add no line. */
-  const reported = await cuTool.execute({ action: 'mode_report' });
+  const reported = await runPrivate({ action: 'mode_report' });
   check(
     'a backend call that succeeds writes nothing: the log is for failures, not for activity',
     reported?.ok === true && lines(cuLogPath).length === 1,

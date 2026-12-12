@@ -25,6 +25,7 @@
  * Kept in one place so the activation harness and the client harness cannot drift into
  * testing two different compositions.
  */
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { batchCall, batchReply } from './host-call.mjs';
 
@@ -70,7 +71,7 @@ export function rowDir(packagesDir, key) {
 
 async function loadRow(packagesDir, key, cacheBust) {
   const file = path.join(rowDir(packagesDir, key), ROWS[key].file);
-  const url = new URL('file:///' + file.replace(/\\/g, '/'));
+  const url = pathToFileURL(file);
   // Each mount gets a fresh module instance, so two mounts in one process cannot
   // share module-level state the way two real Loader entries never would.
   url.searchParams.set('mount', String(cacheBust));

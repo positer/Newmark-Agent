@@ -180,7 +180,7 @@ export function columnTitled(tree, title) {
  * the component buttons, and whether the "No components in this tag" note is drawn.
  */
 export function componentColumn(tree) {
-  const title = findAll(tree, (n) => (n.props?.className || '') === 'ml-col-title' && textOf(n) === 'Components')[0];
+  const title = findAll(tree, (n) => (n.props?.className || '') === 'ml-col-title' && (textOf(n) === 'Components' || textOf(n) === '组件'))[0];
   if (!title) return null;
   // The note and the rows are siblings after the title inside the same column.
   const col = findAll(tree, (n) => (n.props?.className || '').split(/\s+/).includes('ml-col'))

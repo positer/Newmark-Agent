@@ -1705,7 +1705,7 @@ try {
   /* ComputerUse is switched off here, while newmate_ask is contributed only to NewMate. */
   check(
     'initialization advertises RAG, carries short memory and names disabled tools',
-    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 2 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['computer_use', 'screen_capture']),
+    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 4 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['computer_use', 'newmate_fetch', 'newmate_search', 'screen_capture']),
     JSON.stringify({ retrieval: initialization.longTermMemory, short: initialization.shortMemory?.length, tools: initialization.tools?.length, missing: initialization.toolsMissing }),
   );
   const rag = await mount.tools.get('memory_lab_query').execute({query:'metadata only, never in the bootstrap', mode:'rag'});

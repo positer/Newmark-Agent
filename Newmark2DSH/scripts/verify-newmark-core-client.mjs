@@ -937,9 +937,9 @@ try {
     setters[0]('detail');
     const detail = expand(hooks.render(panelSeat.Component, {}), hooks);
     const detailText = textOf(detail);
-    check('the detail view renders the three tag columns', detailText.includes('Selected tag') && detailText.includes('Child tags'));
-    check('the detail view renders parent or root tags', detailText.includes('Parent tags') || detailText.includes('Root tags'));
-    check('the detail view lists components', detailText.includes('Components'));
+    check('the detail view renders the three tag columns', (detailText.includes('Selected tag') || detailText.includes('当前标签')) && (detailText.includes('Child tags') || detailText.includes('子标签')));
+    check('the detail view renders parent or root tags', detailText.includes('Parent tags') || detailText.includes('Root tags') || detailText.includes('父标签') || detailText.includes('根标签'));
+    check('the detail view lists components', detailText.includes('Components') || detailText.includes('组件'));
     const bodies = findAll(detail, (n) => n.type === 'pre').map((n) => textOf(n)).filter((t) => t.length > 0);
     check(
       'the detail view previews a real component body from the live store',
@@ -1333,7 +1333,7 @@ console.log('# the component column is the selected tag, and nothing else');
       !Object.values(nameOf).some((name) => unresolvable.text.includes(name)),
       `page text still carries a component name from: ${Object.values(nameOf).filter((n) => unresolvable.text.includes(n)).join(', ')}`,
     );
-    check('an empty selection still renders the column and its title', unresolvable.text.includes('Components'));
+    check('an empty selection still renders the column and its title', unresolvable.text.includes('Components') || unresolvable.text.includes('组件'));
 
     check(
       'the client half was not rewritten while this section was measuring it',

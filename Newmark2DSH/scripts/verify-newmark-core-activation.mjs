@@ -2,8 +2,8 @@
  * Newmark Core — the activation harness.
  *
  * The bundle is **one Loader row** — `newmark-core` → `newmark2dsh` — and that row
- * composes the MemoryLab and ComputerUse components from inside itself, through
- * `ctx.plugin()` of the two relative paths in the package. This harness mounts rows the
+ * composes all five components through
+ * `ctx.plugin()` of their relative paths in the package. This harness mounts rows the
  * way the Loader does rather than calling one `apply`: it applies the real core row and
  * lets the real composition run, which is the only way to observe what the bundle
  * actually activates.
@@ -11,11 +11,8 @@
  * Switching a component off is a POST to the row's own control route, because that is the
  * only switch that exists: a component of a composed row cannot be left to the Loader.
  *
- * It runs the real Host half against the **live shared store** and snapshots it before and
- * after, aborting the run if it changed. The composed MemoryLab carries the core row's
- * own `reindexOnRender: true`, so the display path is allowed to rebuild the index — and
- * it rebuilds only when the persisted index is stale, which is exactly what the snapshot
- * before and after holds it to.
+ * Mount against a temporary copy of the live index and its components. The real
+ * index digest is checked before and after, even if the temporary mount fails.
  *
  * Run: node Newmark2DSH/scripts/verify-newmark-core-activation.mjs
  */
@@ -30,8 +27,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(here, '..');
 const packagesDir = path.join(workspace, 'packages');
 
-const LIVE_ROOT = path.join(os.homedir(), '.Newmark');
-const LIVE_INDEX = path.join(LIVE_ROOT, 'Memory Lab', 'index.json');
+const LIVE_INDEX = path.join(os.homedir(), '.Newmark', 'Memory Lab', 'index.json');
+const LIVE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'activation-'));
+const copy = path.join(LIVE_ROOT, 'Memory Lab');
+fs.mkdirSync(copy);
+for (const entry of ['index.json', 'components']) {
+  fs.cpSync(path.join(path.dirname(LIVE_INDEX), entry), path.join(copy, entry), { recursive: true });
+}
+process.on('exit', () => fs.rmSync(LIVE_ROOT, { recursive: true, force: true }));
 const PAGE = '<html><head></head><body></body></html>';
 
 let passed = 0;
@@ -64,6 +67,7 @@ function digest(file) {
 function findSchemaLibrary() {
   const candidates = [
     process.env.NEWMARK_CORE_SCHEMA_LIB,
+    process.env.DSH_APP_ROOT && path.join(process.env.DSH_APP_ROOT, 'node_modules/@deepseek-ai/schemastery/lib/index.cjs'),
     path.join(
       process.env.LOCALAPPDATA || '',
       'Programs',
@@ -173,7 +177,7 @@ try {
 
   const tags = Object.keys(snapshot.index?.tags || {});
   const components = snapshot.index?.components;
-  check('the payload carries the LIVE store, not an empty one', tags.length > 0 && Array.isArray(components) && components.length > 0, `${tags.length} tags, ${components?.length} components`);
+  check('the payload carries the live store snapshot, not an empty one', tags.length > 0 && Array.isArray(components) && components.length > 0, `${tags.length} tags, ${components?.length} components`);
   check(
     'every component body is preloaded as non-empty markdown',
     Array.isArray(components) && components.every((entry) => typeof snapshot.contents?.[entry.slug] === 'string' && snapshot.contents[entry.slug].length > 0),
@@ -297,7 +301,7 @@ try {
 
     check(
       'the core row carries the shared root, the compose flag and the authorised model',
-      Object.keys(coreRow.Config.dict).join(',') === 'root,compose,model,modelProvider,newMateWatchRoot',
+      Object.keys(coreRow.Config.dict).join(',') === 'root,compose,model,modelProvider,newMateWatchRoot,autoUpdate',
       Object.keys(coreRow.Config.dict).join(', '),
     );
     check('the shared root defaults to the conventional Newmark path', coreRow.Config({}).root === '');

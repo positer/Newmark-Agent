@@ -101,7 +101,7 @@ function skip(name, why) {
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 /** The installed harness. Read only, and only its header: 4.7 MB of JSON, not 182 MB of app. */
-const LIVE_HOST_ASAR = 'C:\\Users\\12252\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\app.asar';
+const LIVE_HOST_ASAR = process.env.DSH_TEST_ASAR || 'C:\\Users\\12252\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\app.asar';
 
 /**
  * The entries of an Electron asar archive, from its header alone.

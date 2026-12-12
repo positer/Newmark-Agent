@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mountCore } from './lib/mount-newmark-core.mjs';
 import { inflateSync } from 'node:zlib';
+import { hostTools } from './lib/host-call.mjs';
 import { createNewMate, NEWMATE_RUN_TOOLS } from '../packages/newmark-core/components/newmate/component.js';
 import { createHeartBeat } from '../packages/newmark-core/components/heartbeat/component.js';
 import { currentConversation, deliverConversation } from '../packages/newmark-core/lib/conversation-delivery.js';
@@ -41,11 +42,11 @@ const api=createAgentApi({root,services:()=>view}); const response=await api.too
 check('Agent API upload reaches actual model request',response.ok && requests[0].messages.some(m=>m.content.some(b=>b.type==='image'&&b.attachment.attachmentId)));
 check('provider transport receives a nonempty run correlation ID',/^newmark-run-/.test(requests[0].sessionId));
 check('ordinary Agent API does not receive native companion memory',!JSON.stringify(requests[0]).includes('NewMate 原生记忆背景'));
-const actualMate=createNewMate({root:path.join(root,'actual-prefix'),agents:()=>null,tools:{execute:async call=>({isError:false,value:await api.tools().find(t=>t.name===call.name).execute(call.arguments)})}});actualMate.chat('Native memory first');await actualMate.tick();
+const actualMate=createNewMate({root:path.join(root,'actual-prefix'),agents:()=>null,tools:hostTools(async call=>({isError:false,value:await api.tools().find(t=>t.name===call.name).execute(call.arguments)}))});actualMate.chat('Native memory first');await actualMate.tick();
 check('real Agent API model request contains earliest native memory prefix',actualMate.state().tasks[0].status==='completed'&&JSON.stringify(requests[1]).includes('NewMate 原生记忆背景'));actualMate.stop();
 const execution={agent:{session:{id:'own-session'}}};
 check('conversation identity comes from host',currentConversation(execution)==='own-session');await refused('process without caller cannot create conversation task',async()=>currentConversation({}));
-const calls=[];const tools={execute:async call=>{calls.push(call);return {isError:false,value:{ok:true,result:{output:'Remembered preference'}}};}};
+const calls=[];const tools=hostTools(async call=>{calls.push(call);return {isError:false,value:{ok:true,result:{output:'Remembered preference'}}};});
 const mate=createNewMate({root,tools,agents:()=>null});const task=mate.chat('Hello');check('task is durable before inference',createNewMate({root,tools,agents:()=>null}).state().tasks[0].id===task.id);
 await mate.tick();check('companion completes durable task',mate.state().tasks[0].status==='completed');check('companion response persisted',mate.state().messages.at(-1).text==='Remembered preference');
 check('native memory is available before inference without a recall tool',calls.length===1 && calls[0].name==='agent_api_send' && Array.isArray(mate.memoryContext().shortMemory));
@@ -55,10 +56,10 @@ check('native memory is available before inference without a recall tool',calls.
 // and an unbound companion run is not offered newmate_task.
 const companionAllow=calls[0].arguments.tools.allow;
 check('companion inference permits bounded memory, reminder and fallback desktop tools',['memory_lab_read','memory_lab_query','shortMemory_recall','newmate_todo_add','computer_use','screen_capture'].every(n=>companionAllow.includes(n))&&companionAllow.every(n=>NEWMATE_RUN_TOOLS.includes(n)));
-check('no shell, deletion, recursive Agent API or out-of-group tool in companion tool set',!calls[0].arguments.tools.allow.some(n=>/delete|shell|agent_api/.test(n))&&!calls[0].arguments.tools.allow.includes('run_code'));
+check('only fallback shell, no deletion, recursive Agent API or out-of-group tool in companion tool set',companionAllow.includes('newmate_shell')&&!companionAllow.some(n=>n!=='newmate_shell'&&/delete|shell|agent_api/.test(n))&&!calls[0].arguments.tools.allow.includes('run_code'));
 await mate.configure({companion:true});
 const file=path.join(root,'work.txt');fs.writeFileSync(file,'a');check('file metadata change measured',mate.measure(root,'work.txt').path===file);check('unchanged measurement is silent',mate.measure(root,'work.txt')===undefined);check('traversal filename refused',mate.measure(root,'../work.txt')===undefined);
-let quietTime=4000000;const quiet=createNewMate({root:path.join(root,'quiet'),now:()=>quietTime,agents:()=>null,tools:{execute:async call=>({isError:false,value:call.name==='memory_lab_query'?{ok:true,matches:[]}:{ok:true,result:{structured:{notify:false,text:''}}}})}});
+let quietTime=4000000;const quiet=createNewMate({root:path.join(root,'quiet'),now:()=>quietTime,agents:()=>null,tools:hostTools(async call=>({isError:false,value:call.name==='memory_lab_query'?{ok:true,matches:[]}:{ok:true,result:{structured:{notify:false,text:''}}}}))});
 await quiet.configure({companion:true});quiet.measure(root,'work.txt');fs.writeFileSync(file,'changed-size');quiet.measure(root,'work.txt');check('file event burst coalesces before spending any judgement',quiet.state().tasks.length===0&&quiet.state().initiative.signals.length===1);quietTime+=21*60000;await quiet.tick();check('nonactionable file change stays silent',quiet.state().messages.length===0&&quiet.state().tasks[0].status==='completed');
 const failing=createNewMate({root:path.join(root,'failed'),tools:{execute:async()=>{throw Error('offline');}},agents:()=>null});const retry=failing.chat('retry');await failing.tick();check('failure retained for explicit retry',failing.state().tasks[0].status==='failed');failing.retry(retry.id);check('explicit retry queues existing task',failing.state().tasks[0].status==='pending');
 const folder=path.join(root,'restart');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'job.json'),JSON.stringify({owner:{path:'DSH',created:'old'}}));fs.writeFileSync(path.join(folder,'status.json'),JSON.stringify({state:'ready'}));

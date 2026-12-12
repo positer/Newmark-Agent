@@ -5,6 +5,8 @@ import path from 'node:path';
 import { createAgentApi } from '../packages/newmark-core/components/agent-api/component.js';
 import { runAgentLoop } from '../packages/newmark-core/components/agent-api/lib/loop.js';
 import { createNewMate, newMateRunTools } from '../packages/newmark-core/components/newmate/component.js';
+import { NEWMATE_SHELL_TOOL } from '../packages/newmark-core/components/newmate/lib/shell.js';
+import { COMPANION_HINTS } from '../packages/newmark-core/components/newmate/lib/companion-hints.js';
 import { createShortMemory } from '../packages/newmark-core/components/memorylab/lib/short-memory.js';
 import { newMateContext, withNewMateContext } from '../packages/newmark-core/lib/newmate-context.js';
 import { hostTools } from './lib/host-call.mjs';
@@ -24,7 +26,15 @@ const calls = [], sent = [];
 const general = ['fixture_inventory', 'fixture_file_read'];
 const privateTools = { newmate_ask: { ...definition('newmate_ask'), execute: () => ({ text: 'private' }) } };
 const nativeScope = { session: { id: 'fixture-origin', header: {} } };
-const ptcScope = { session: { id: 'ptc-origin', header: {} } };
+const ptcScope = { session: { id: 'ptc-origin', header: { cwd: 'C:\\fixture-ptc-work' } } };
+/**
+ * The host's own native scope: what NewMate's runs borrow when the conversation presents PTC or
+ * there is no conversation at all. It carries the shell and file tools the process layer does not
+ * (~/.Newmark measured 2026-12-10: the process layer had no `pwsh` and no `read`).
+ */
+const hostScopeFixture = { session: { id: 'fixture-host', header: { cwd: 'C:\\fixture-host-work' } } };
+/** A conversation whose own scope carries the host's shell tool: the fallback must stand down. */
+const shellScope = { session: { id: 'shell-origin', header: { cwd: 'C:\\fixture-shell-work' } } };
 const tools = {
   ...hostTools(async (call) => {
     calls.push(call);
@@ -41,13 +51,15 @@ const tools = {
   getAll(scope) {
     const names = scope === ptcScope ? ['run_code']
       : scope === nativeScope ? ['fixture_file_read', 'newmate_todo_add']
-        : [...general, 'agent_api_send', 'run_code', 'memory_lab_delete', 'newmate_todo_add'];
+        : scope === hostScopeFixture ? ['fixture_shell', 'fixture_file_read', 'newmate_todo_add']
+          : scope === shellScope ? ['pwsh', 'read', 'newmate_todo_add']
+          : [...general, 'agent_api_send', 'run_code', 'memory_lab_delete', 'newmate_todo_add'];
     return names.map(definition);
   },
 };
 const mate = createNewMate({
   root, now: () => now, tools, privateTools,
-  agents: () => ({ get: id => id === 'fixture-origin' ? nativeScope : id === 'ptc-origin' ? ptcScope : undefined }),
+  agents: () => ({ get: id => id === 'fixture-origin' ? nativeScope : id === 'ptc-origin' ? ptcScope : id === 'shell-origin' ? shellScope : undefined }),
   environment: () => ({ ready, idleMs: 5 * 60000 }),
 });
 try {
@@ -90,51 +102,126 @@ try {
   check('automatic runs exclude host general tools and conversation mutation', !newMateRunTools({ automatic: true, general }).some(name =>
     [...general, 'newmate_conversation_new', 'newmate_conversation_send', 'newmate_ask'].includes(name)));
 
+  /*
+   * HOST REACH — the two cases the previous rule left with no host tool at all.
+   *
+   * A PTC conversation exposes only `run_code`, and a standalone chat has no conversation and so
+   * reads the host composition; measured on a real DSH 0.2.3-alpha.4 host, a NewMate run in either
+   * case was offered no `pwsh` and no `read` — the reported "NewMate has no shell tool". These
+   * checks pin the fix: the run adopts NewMate's native host scope, its offer comes from that scope,
+   * its calls resolve there, and it still never gets the PTC transport as a tool.
+   */
+  const hostRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'newmate-host-'));
+  const hostMates = { get: id => id === 'ptc-origin' ? ptcScope : id === 'fixture-origin' ? nativeScope : id === 'shell-origin' ? shellScope : undefined };
+  const hostMate = createNewMate({
+    root: hostRoot, now: () => now, tools, privateTools,
+    agents: () => hostMates,
+    hostScope: async () => hostScopeFixture,
+    hostScopeNow: () => hostScopeFixture,
+  });
+  const hostStart = sent.length;
+  hostMate.chat('宿主工具任务');
+  await hostMate.tick();
+  const standalone = sent.slice(hostStart).at(-1);
+  check('a standalone chat is offered the host scope general tools, shell included',
+    standalone.call.arguments.tools.allow.includes('fixture_shell')
+      && standalone.call.arguments.tools.allow.includes('fixture_file_read')
+      && standalone.context.toolScope === hostScopeFixture
+      && !standalone.call.arguments.tools.allow.includes('run_code'));
+  check('the initialization payload reports the same host scope tools the run is offered',
+    hostMate.memoryContext().generalTools.some(({ name }) => name === 'fixture_shell')
+      && hostMate.memoryContext().generalTools.every(({ name }) => name !== 'fixture_inventory'));
+  const ptcStart = sent.length;
+  hostMate.chat('PTC 对话任务', { agent: ptcScope });
+  await hostMate.tick();
+  const ptcRun = sent.slice(ptcStart).at(-1);
+  check('a PTC conversation run adopts the host scope instead of being offered nothing',
+    ptcRun.call.arguments.tools.allow.includes('fixture_shell')
+      && ptcRun.context.toolScope === hostScopeFixture
+      && !ptcRun.call.arguments.tools.allow.includes('run_code')
+      && ptcRun.call.arguments.prompt.includes('原对话工作区'));
+  const nativeStart = sent.length;
+  hostMate.chat('原生对话任务', { agent: nativeScope });
+  await hostMate.tick();
+  const nativeRun = sent.slice(nativeStart).at(-1);
+  check('a native conversation keeps its own scope and its own tools',
+    nativeRun.context.toolScope === nativeScope
+      && nativeRun.call.arguments.tools.allow.includes('fixture_file_read')
+      && !nativeRun.call.arguments.tools.allow.includes('fixture_shell')
+      && !nativeRun.call.arguments.prompt.includes('原对话工作区'));
+
+  /*
+   * `newmate_shell` — the FALLBACK, offered only where the host has no shell of its own.
+   * The user's rule (2026-12-10): it is the road back when the native DSH shell tool is
+   * unavailable, not a second way to run commands.
+   */
+  check('a run with no host shell at all is offered the fallback shell',
+    standalone.call.arguments.tools.allow.includes(NEWMATE_SHELL_TOOL));
+  const shellStart = sent.length;
+  await hostMate.chat('宿主 shell 任务', { agent: shellScope });
+  await hostMate.tick();
+  const shellRun = sent.slice(shellStart).at(-1);
+  check('a conversation scope that carries pwsh keeps it and is not offered the fallback',
+    shellRun.context.toolScope === shellScope
+      && shellRun.call.arguments.tools.allow.includes('pwsh')
+      && !shellRun.call.arguments.tools.allow.includes(NEWMATE_SHELL_TOOL));
+  check('an autonomous check carries neither the host shell nor the fallback',
+    !newMateRunTools({ automatic: true, general: ['pwsh'] }).includes(NEWMATE_SHELL_TOOL)
+      && !newMateRunTools({ automatic: true, general: [] }).includes(NEWMATE_SHELL_TOOL));
+
+  const expectedHints = [
+    '早上好！',
+    '早上好！今天想先处理什么？',
+    '中午好！',
+    '中午好！午休有益身心',
+    '下午好！',
+    '下午好！进度如何？',
+    '晚上好！',
+    '晚上好！今天过得好吗？',
+  ];
+  check('companion hints export the fixed 8-item list in exact order',
+    JSON.stringify(COMPANION_HINTS) === JSON.stringify(expectedHints));
+  const savedNow = now;
+  const localAt = (hour, minute) => new Date(2026, 11, 8, hour, minute).getTime();
+  const hintsAt = (hour, minute) => {
+    now = localAt(hour, minute);
+    return mate.companionHints();
+  };
+  check('companion hints pick the fixed pair for each time-of-day boundary',
+    JSON.stringify(hintsAt(4, 59)) === JSON.stringify(['晚上好！', '晚上好！今天过得好吗？'])
+      && JSON.stringify(hintsAt(5, 0)) === JSON.stringify(['早上好！', '早上好！今天想先处理什么？'])
+      && JSON.stringify(hintsAt(10, 59)) === JSON.stringify(['早上好！', '早上好！今天想先处理什么？'])
+      && JSON.stringify(hintsAt(11, 0)) === JSON.stringify(['中午好！', '中午好！午休有益身心'])
+      && JSON.stringify(hintsAt(13, 59)) === JSON.stringify(['中午好！', '中午好！午休有益身心'])
+      && JSON.stringify(hintsAt(14, 0)) === JSON.stringify(['下午好！', '下午好！进度如何？'])
+      && JSON.stringify(hintsAt(17, 59)) === JSON.stringify(['下午好！', '下午好！进度如何？'])
+      && JSON.stringify(hintsAt(18, 0)) === JSON.stringify(['晚上好！', '晚上好！今天过得好吗？'])
+      && JSON.stringify(hintsAt(23, 59)) === JSON.stringify(['晚上好！', '晚上好！今天过得好吗？']));
+  now = localAt(12, 30);
   createShortMemory(root, () => now).add({ content: '用户当前在推进天琴项目' });
+  fs.mkdirSync(path.join(root, 'newMate'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'newMate', 'companion-hints.json'), JSON.stringify({ at: now, hints: ['旧缓存短句一', '旧缓存短句二'] }));
   await mate.configure({ companion: true, initiative: false, quietEnabled: false });
-  await mate.tick();
-  check('hints use local fallbacks until an idle opportunity', !hintRequest && mate.companionHints().length === 3);
   const previous = mate.state().messages.length;
   ready = true;
   await mate.tick();
   await new Promise(resolve => setImmediate(resolve));
-  check('an idle refresh uses memory, validates phrases, and stays outside the timeline',
-    hintRequest?.arguments.prompt.includes('天琴项目')
-      && mate.companionHints().filter(line => line === '天琴项目如何？').length === 1
-      && !mate.companionHints().some(line => line.includes('https:')) && mate.state().messages.length === previous);
-  await mate.tick();
-  check('idle turns reuse the saved list for an hour', calls.filter(({ id }) => id.startsWith('newmate-hints:')).length === 1);
   now += 61 * 60000;
-  holdHints = true;
-  await mate.tick();
-  const refreshSignal = hintRequest.signal;
-  mate.chat('优先回复用户');
   await mate.tick();
   await new Promise(resolve => setImmediate(resolve));
-  check('foreground chat cancels the idle generation and rejects its late result',
-    refreshSignal.aborted && mate.companionHints().includes('天琴项目如何？') && !mate.companionHints().includes('过期结果甲'));
+  check('idle ticks do not invoke model hint generation and ignore legacy hint cache',
+    !hintRequest
+      && calls.filter(({ id }) => id.startsWith('newmate-hints:')).length === 0
+      && JSON.stringify(mate.companionHints()) === JSON.stringify(['中午好！', '中午好！午休有益身心'])
+      && mate.state().messages.length === previous);
+  now = savedNow;
   const client = fs.readFileSync(new URL('../packages/newmark-core/client.js', import.meta.url), 'utf8');
-  const greetingSource = client.slice(client.indexOf('const NEWMATE_GREETINGS'), client.indexOf('function NewMatePanel'));
-  const greeting = new Function(greetingSource + 'return newMateGreeting;')();
-  const at = (day, hour, minute, locale) => greeting(new Date(2026, 11, day, hour, minute), locale);
-  check('the NewMate subtitle uses the date-based greeting independently of host hints',
+  check('the top-bar renders one local-time greeting and ignores old hint lists',
     client.includes("h('span',{className:'nm-subtitle'},subtitle)")
-      && client.includes('newMateGreeting(new Date(), language)')
-      && !client.includes('hintIndex') && !client.includes('state.companionHints'));
-  for (const locale of ['zh', 'en']) {
-    const periodStarts = [5, 11, 14, 18];
-    check(`the ${locale} greeting changes at local time-slot boundaries`,
-      periodStarts.every(hour => at(10, hour - 1, 59, locale) !== at(10, hour, 0, locale))
-        && at(10, 4, 59, locale) === at(10, 18, 0, locale)
-        && at(10, 11, 0, locale) === at(10, 13, 59, locale));
-    check(`the ${locale} greetings rotate daily across the year boundary`,
-      periodStarts.every(hour => {
-        const week = Array.from({ length: 7 }, (_, index) => at(27 + index, hour, 0, locale));
-        return new Set(week).size === 7 && at(34, hour, 0, locale) === week[0];
-      }) && at(31, 23, 59, locale) !== at(32, 0, 0, locale));
-  }
-  check('both languages expose their matching greeting', at(10, 5, 0, 'zh') === '早上好！'
-    && at(10, 5, 0, 'en') === 'Good morning!');
+      && client.includes('newMateGreeting(new Date(), locale)')
+      && !client.includes('hintIndex') && !client.includes('state.companionHints')
+      && expectedHints.filter((_, index) => index % 2 === 0).every(line => client.includes(line))
+      && !client.includes('双击桌宠来聊聊') && !client.includes('今天顺利吗？') && !client.includes('想聊点什么？'));
 
   const requests = [], refreshes = [], measurements = [];
   const stream = async function* (request) {

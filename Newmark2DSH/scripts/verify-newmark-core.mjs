@@ -161,7 +161,7 @@ check(
 );
 check(
   'each component declares its own tool set',
-  memorylab.includes('tools()') && computeruse.includes('tools()'),
+  memorylab.includes('tools()') && computeruse.includes('tools(virtualDesktopOnly = defaultVirtualOnly)'),
 );
 for (const name of [
   'memory_lab_read',
@@ -1037,7 +1037,7 @@ check(
   (rdevBlock.match(/^ {10}- id: /gm) || []).length === 24,
   `rDev plugin rows: ${(rdevBlock.match(/^ {10}- id: /gm) || []).length}`,
 );
-for (const id of ['persona', 'agent-instructions', 'tool-pwsh', 'planning', 'compaction', 'delegation', 'tool-executor-ptc']) {
+for (const id of ['persona', 'agent-instructions', 'tool-pwsh', 'planning', 'compaction', 'delegation', 'tool-registry-ptc']) {
   check(`Dev still mounts ${id}`, new RegExp(`^ {10}- id: ${id}$`, 'm').test(devBlock));
   check(`rDev still mounts ${id}`, new RegExp(`^ {10}- id: ${id}$`, 'm').test(rdevBlock));
 }
@@ -1095,8 +1095,8 @@ check(
 for (const [id, name] of [
   ['time-context', '@deepseek-ai/dsh-time-context'],
   ['tool-schedule', '@deepseek-ai/dsh-tool-schedule'],
-  ['tool-office', '@deepseek-ai/dsh-tool-office'],
-  ['tool-executor-ptc', '@deepseek-ai/dsh-tool-executor-ptc'],
+  ['tool-document', '@deepseek-ai/dsh-tool-document'],
+  ['tool-registry-ptc', '@deepseek-ai/dsh-tool-registry-ptc'],
   ['tool-plugin-market', '@deepseek-ai/dsh-plugin-market/tools'],
 ]) {
   for (const [label, block] of [
@@ -1113,7 +1113,7 @@ for (const [id, name] of [
 check(
   'neither preset still mounts the deprecated presentation shim',
   !devBlock.includes('dsh-agent-tool-presentation') && !rdevBlock.includes('dsh-agent-tool-presentation'),
-  '0.2.2-rc.3 deprecates dsh-agent-tool-presentation; tool-executor-ptc is the row it forwards to',
+  '0.2.2-rc.3 deprecates dsh-agent-tool-presentation; tool-registry-ptc is the row it forwards to',
 );
 check(
   'no preset declares a subagent provider the installed harness does not register',
@@ -1644,6 +1644,11 @@ for (const [label, script] of [
    * premise on any other platform, which this chain counts as skipped, never as passed. */
   ['cu sweep gate', 'verify-cu-sweep.mjs'],
 ]) {
+  if (process.argv.includes('--no-desktop-input') &&
+      ['verify-computeruse-win32.mjs', 'verify-cu-sweep.mjs'].includes(script)) {
+    skip(label, '--no-desktop-input: interactive Windows verification still required');
+    continue;
+  }
   const target = path.join(workspace, 'scripts', script);
   if (!fs.existsSync(target)) {
     skip(label, `${script} is not present`);

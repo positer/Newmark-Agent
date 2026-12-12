@@ -203,3 +203,4 @@ const stopped = await bridge.stop();
 check('teardown disposes exactly the conversations this bridge created', stopped === ids.length && bridge.created().length === 0 && ids.every((id) => !live.has(id)));
 
 console.log('SUMMARY passed=' + checks + ' failed=0 total=' + checks);
+console.log('PASS');

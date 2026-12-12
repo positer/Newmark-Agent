@@ -110,6 +110,7 @@
  * byte-identical afterwards.
  */
 
+import { executeOne } from '../packages/newmark-core/lib/tool-batch.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -301,6 +302,8 @@ async function bootstrap() {
   const systemPrompt = new SystemPrompt(ctx, {});
   const fileSystem = new LocalFileSystem(ctx, { cwd: SCRATCH, diffBasisMaxBytes: 8 * 1024 * 1024 });
   const tools = new ToolRuntime(ctx, {});
+  const { NativeToolRegistry } = await dshImport('dsh-tool-registry-native/lib/index.js');
+  tools.setRoot(new NativeToolRegistry());
   return { ctx, tools, systemPrompt, fileSystem };
 }
 
@@ -407,7 +410,7 @@ async function dispatch(tools, name, args, note_ = '') {
   let outcome = null;
   let threw = null;
   try {
-    outcome = await tools.execute({
+    outcome = await executeOne(tools, {
       callId: `tob:${SEQUENCE}:${name}`,
       name,
       arguments: args ?? {},
@@ -572,7 +575,7 @@ async function main() {
   const bundle = await mountBundle({ llm, core });
 
   /* THE TOOLS THE REGISTRY HOLDS, read from the recording registry's own map — the one `register`
-   * fills — and NOT from `ctx.tools.schemas()`.
+   * fills — and NOT from `ctx.tools.getAll()`.
    *
    * That is not a shortcut, it is the difference between a gate that reports a defect and one that
    * dies of it. DSH's `schemaOf` THROWS when a tool's declared `parameters` are not lossless JSON
@@ -595,7 +598,7 @@ async function main() {
   const declared = [
     ...bundle.api.tools().map((tool) => tool.name),
     ...declaredMemory.tools().map((tool) => tool.name),
-    ...declaredCompute.tools().map((tool) => tool.name),
+    ...declaredCompute.tools(true).map((tool) => tool.name),
   ].sort();
   const bundleRegistered = registered.filter((name) => name !== FIXTURE_TOOL).sort();
   const exceptedNames = new Set(NOT_DISPATCHED.map((entry) => entry.tool));
@@ -605,7 +608,7 @@ async function main() {
   say(`registered:  ${registered.length} tools: ${registered.join(', ')}`);
   record(
     "the registry holds exactly the tools the bundle's three components declare",
-    JSON.stringify(bundleRegistered) === JSON.stringify(declared) && declared.length === 19,
+    JSON.stringify(bundleRegistered) === JSON.stringify(declared) && declared.length === 18,
     `${bundleRegistered.length} registered (the gate's own fixture aside): ${bundleRegistered.join(', ')}`,
   );
 
@@ -643,14 +646,14 @@ async function main() {
     let projected = null;
     let refusal = null;
     try {
-      projected = bundle.tools.schemas().map((entry) => entry.name);
+      projected = bundle.tools.getAll().map((entry) => entry.name);
     } catch (error) {
       refusal = `${error?.constructor?.name ?? 'Error'}: ${error?.message ?? error}`;
     }
     const sameSet =
       Array.isArray(projected) && JSON.stringify(projected.slice().sort()) === JSON.stringify(registered.slice().sort());
     record(
-      "DSH projected every registered tool's schema for a caller (ctx.tools.schemas())",
+      "DSH projected every registered tool's schema for a caller (ctx.tools.getAll())",
       refusal === null && sameSet,
       refusal === null
         ? `${projected.length} schemas projected: ${projected.join(', ')}`

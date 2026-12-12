@@ -80,6 +80,7 @@ function makeCtx(parent = null) {
       if (own.webServer) return own.webServer;
       return chain.map((c) => c.webServer).find(Boolean);
     },
+    on() { return () => {}; },
     effect(callback) {
       const dispose = callback();
       disposers.push(dispose);
@@ -153,7 +154,7 @@ taps.length = 0;
 
   // Composition loads the components with a dynamic import, so the registration lands
   // after apply() returns. Waiting is the honest way to observe it.
-  for(let attempt=0;tools.size!==35&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
 
   const names = [...tools.keys()].sort();
   check(
@@ -162,8 +163,8 @@ taps.length = 0;
     names.join(', '),
   );
   check(
-    'the two computer_use tools arrive through composition',
-    names.filter((n) => n === 'computer_use' || n === 'screen_capture').length === 2,
+    'only the virtual desktop tool is public',
+    names.includes('computer_use') && !names.includes('screen_capture'),
     names.join(', '),
   );
   check(
@@ -172,14 +173,8 @@ taps.length = 0;
     names.join(', '),
   );
   check(
-    /* MEASURED 2026-10-28: 39 tools. The literal said 35 and this line had been failing for a
-     * while (0.3.62 adds one — newmate_attachment_read — so HEAD held 38 and the number was three
-     * behind the tree). Corrected to the measurement rather than to "35 + 1", because a count that
-     * is silently three behind cannot tell a new tool from a lost one. */
-    /* 38 since 0.3.80 withdrew `newmate_ask` from the global registry (it is registered only
-   * inside a NewMate interaction turn now), which left this literal one ahead of the tree. */
-  'all thirty-eight component tools are registered',
-    names.length === 38,
+    'the five components register 37 global tools',
+    names.length === 37,
     `${names.length}: ${names.join(', ')}`,
   );
   check(
@@ -254,7 +249,7 @@ let controlRouteShape = null;
 {
   const root = makeCtx();
   core.apply(root, { root: process.env.TEMP, compose: true });
-  for(let attempt=0;tools.size!==35&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
 
   // The live routes this ONE composition registered, read before the toggle sequence below
   // adds and retires a MemoryLab route of its own. Read here rather than at the end of the
@@ -283,11 +278,11 @@ let controlRouteShape = null;
   check('turning MemoryLab off really unregisters its nine tools', afterOff === 0, `${afterOff} left`);
 
   const others = [...tools.keys()].filter((n) => n === 'computer_use' || n === 'screen_capture').length;
-  check('turning MemoryLab off leaves ComputerUse alone', others === 2, `${others}`);
+  check('turning MemoryLab off leaves ComputerUse alone', others === 1 && tools.has('computer_use'), `${others}`);
 
   const on = await callRoute(route, 'POST', { component: 'memoryLab', enabled: true });
   check('turning MemoryLab back on answers ok', on.json?.ok === true, JSON.stringify(on.json));
-  for(let attempt=0;tools.size!==35&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
   const afterOn = [...tools.keys()].filter((n) => n.startsWith('memory_lab_')).length;
   check('turning MemoryLab back on restores its nine tools', afterOn === 9, `${afterOn}`);
 

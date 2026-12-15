@@ -1547,6 +1547,9 @@ for (const [label, script] of [
    * check-in does not), the lease owner and the release it must not skip, and the live event
    * channel from agent-api's receipt view out to the page, the state tool and the MCP status. */
   ['CU read handoff and input barriers', 'verify-cu-handoff.mjs'],
+  ['NewMate full tag directory', 'verify-newmate-tag-directory.mjs'],
+  ['NewMate sweep continuity', 'verify-newmate-sweep-continuity.mjs'],
+  ['NewMate background memory and interrupt', 'verify-newmate-session-refresh.mjs'],
   ['NewMate CU mode isolation', 'verify-newmate-cu-modes.mjs'],
   ['NewMate official CU bridge', 'verify-newmate-cu-bridge.mjs'],
   ['NewMate ComputerUse + live loop gate', 'verify-newmate-agent-loop.mjs'],

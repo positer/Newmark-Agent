@@ -68,6 +68,9 @@ const llm = {
 const core = { model: () => ({ provider: 'deepseek', model: 'rag-fixture' }) };
 const api = createAgentApi({ root, services: () => ({ tools, core, llm }) });
 for (const definition of api.tools()) tools.register(definition);
+// Mirror the index in an isolated persona root. RAG reads the original.
+fs.mkdirSync(path.dirname(lab.store.indexPath), { recursive: true });
+fs.writeFileSync(lab.store.indexPath, before);
 const mate = createNewMate({ root, tools });
 const report = {};
 let uid = 0;
@@ -116,6 +119,9 @@ try {
   assert.ok(userPrompt(dispatched.at(-1)).includes('本轮长期记忆检索片段'),
     JSON.stringify(mate.memoryContext().longTermMemory));
   assert.ok(!dispatched.at(-1).system.includes('"tree":'));
+  const names = Object.keys(liveIndex.index.tags).sort();
+  assert.ok(dispatched.at(-1).system.includes('"tagDirectory":'+JSON.stringify({complete:true,status:'ok',count:names.length,names})),
+    'the actual model request must include every normalized tag alongside active retrieval');
   const modelToolNames = dispatched.at(-1).tools.map(({ name }) => name);
   assert.deepEqual(modelToolNames.filter(name => hostGeneralNames.includes(name)).sort(), hostGeneralNames);
   assert.deepEqual(mate.memoryContext().generalTools.sort((a, b) => a.name.localeCompare(b.name)), hostGeneralTools);
@@ -128,6 +134,29 @@ try {
     hostGeneralNames,
   };
 
+  // Keep a sentinel beyond the former 16-message cutoff, including across a topic change.
+  shortAdd.execute({ content: 'historical-only-1970', expires_at:'1970-01-01T00:00:00Z' });
+  for (let i=0;i<10;i++) {
+    const turn = mate.chat(i === 0 ? 'history-start-sentinel' : '普通闲聊 '+i);
+    await mate.tick();
+    assert.equal(mate.state().tasks.find(t=>t.id===turn.id).status, 'completed');
+    const request = dispatched.at(-1);
+    const user = userPrompt(request);
+    const past = JSON.parse(user.split('\n')[0].slice('近期对话：'.length));
+    assert.ok(user.startsWith('近期对话：') && user.includes('\n当前时间：') && user.includes('当前任务：'));
+    if (i > 0) {
+      const prior = dispatched.at(-2);
+      assert.equal(request.system, prior.system);
+      const priorLine = userPrompt(prior).split('\n')[0];
+      assert.ok(user.startsWith(priorLine.slice(0, -1)), 'history prefix stays stable before the clock');
+      assert.ok(past.length > JSON.parse(priorLine.slice('近期对话：'.length)).length);
+    }
+    assert.equal(JSON.stringify(request.tools), JSON.stringify(dispatched[0].tools));
+    assert.ok(request.system.includes(JSON.stringify(names)));
+    assert.ok(request.system.includes('"expired":true,"content":"historical-only-1970"'));
+  }
+  assert.ok(userPrompt(dispatched.at(-1)).includes('history-start-sentinel'));
+  report.continuity = { turns:10, toolSchemas:modelToolNames.length, normalizedTags:names.length, expiredHistory:true };
   store = lab.store;
   const documents = {};
   const count = 1100;
@@ -168,13 +197,16 @@ try {
   assert.ok(!firstTurn.system.includes(target));
   const toolReply = JSON.stringify(dispatched.at(-1).messages.filter(({ role }) => role === 'tool'));
   assert.ok(toolReply.includes(target) && toolReply.includes(marker));
-  assert.equal(prefix.shortMemoryOmitted, 3);
+  assert.equal(prefix.shortMemoryOmitted, 4); // public preview only
+  assert.ok(firstTurn.system.includes('"shortMemoryOmitted":0'));
+  assert.equal(firstTurn.system.split('暂'.repeat(4000)).length - 1, 15);
+  assert.deepEqual(firstTurn.tools.map(t=>t.name).sort(), [...modelToolNames].sort());
   report.stress = {
     documents: count, indexedChars: stress.value.scanned,
     matchOffset: stress.value.matches[0].source.start,
     coldMs: stress.ms, warmMs: stressWarm.ms,
     inputChars: query.length, promptChars: prompt.length,
-    systemChars: firstTurn.system.length, shortRowsOmitted: prefix.shortMemoryOmitted,
+    systemChars: firstTurn.system.length, publicPreviewRowsOmitted: prefix.shortMemoryOmitted, modelRowsOmitted: 0,
     turns: dispatched.length - previousDispatches,
   };
   console.log(JSON.stringify(report, null, 2));

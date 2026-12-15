@@ -28,8 +28,20 @@ fs.writeFileSync(exe+'.cs',`using System;
 using System.IO;
 using System.Windows.Forms;
 class Probe: Form {
+  int stage=0;
   protected override void WndProc(ref Message m) {
     if (m.Msg==513 || m.Msg==516) File.AppendAllText(@"${log}",m.Msg+" ");
+    if (m.Msg==513 || m.Msg==516) {
+      int x=(int)m.LParam & 65535, y=((int)m.LParam>>16)&65535;
+      if (Math.Abs(x-ClientSize.Width/2)>80) {
+        int cell=(x>ClientSize.Width/2?1:0)+(y>ClientSize.Height/2?2:0);
+        if (cell==((stage*3+1)%4) && m.Msg==(stage%3==2?516:513)) stage++;
+        else stage=-100;
+        Controls[0].Text="Stage "+stage;
+        BackColor=stage%2==0?System.Drawing.Color.Azure:System.Drawing.Color.Bisque;
+        Refresh();
+      }
+    }
     base.WndProc(ref m);
   }
   [STAThread] static void Main(){
@@ -87,6 +99,39 @@ try {
   const buttons=fs.readFileSync(log,'utf8').trim();
   console.log(JSON.stringify({root,baseline,times,buttons,feedback,median:times.toSorted((a,b)=>a-b).slice(5,7).reduce((a,b)=>(a+b)/2)}));
   if(!baseline)assert.equal(buttons,Array(4).fill('513 516').join(' '));
+  if(!baseline && process.argv.includes('--workload')){
+    const clicks=[];
+    const start=performance.now();
+    for(let i=0;i<24;i++){
+      const t=performance.now();
+      const hit=await call('app_click',{...target,x:0.5,y:0.5,button:i%2?'right':'left'});
+      assert.ok(hit.ok && hit.queued);
+      clicks.push(Math.round(performance.now()-t));
+    }
+    const rapidMs=Math.round(performance.now()-start);
+    for(let i=0;i<50&&fs.readFileSync(log,'utf8').trim().split(' ').length<32;i++)await sleep(10);
+    assert.equal(fs.readFileSync(log,'utf8').trim(),Array(16).fill('513 516').join(' '));
+    const begin=performance.now();
+    let retries=0;
+    const goal=12, expected=[];
+    for(let stage=0;stage<goal;stage++){
+      const cell=(stage*3+1)%4, right=stage%3===2;
+      expected.push(right?516:513);
+      const result=await call('app_click',{...target,x:cell%2?0.75:0.25,y:cell>=2?0.75:0.25,
+        button:right?'right':'left',observe_after:true});
+      assert.ok(result.ok && result.queued && result.observation_ok);
+      let shot=result;
+      const seen=()=>shot.controls?.some(c=>Object.values(c).includes('Stage '+(stage+1)));
+      for(let retry=0;retry<4&&!seen();retry++){
+        retries++;
+        shot=await call('app_observe',{...target,format:'png'});
+      }
+      assert.ok(seen() && fs.statSync(shot.image_path).size>0,JSON.stringify(shot.controls).slice(0,250));
+    }
+    const taskMs=Math.round(performance.now()-begin);
+    assert.equal(fs.readFileSync(log,'utf8').trim(),Array(16).fill('513 516').join(' ')+' '+expected.join(' '));
+    console.log(JSON.stringify({times,feedback,clicks,rapidMs,goal,taskMs,retries}));
+  }
 } finally {
   try {
     if(started){

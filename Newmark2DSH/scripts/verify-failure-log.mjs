@@ -343,14 +343,14 @@ try {
   const modelRoute = (mount) => mount.routes.find((route) => route.path === '/newmark-core/components');
 
   /** Mount the core row alone, with a Loader entry and a config editor the caller controls. */
-  async function mountModelRow(edit) {
+  async function mountModelRow(edit, services = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nmc-faillog-model-'));
     const entry = { options: { config: { root: '', compose: false, model: '', modelProvider: '' } } };
     const mount = await mountCore({
       packagesDir,
       root,
       compose: false,
-      services: { configEditor: { edit } },
+      services: { ...services, configEditor: { edit } },
       fiber: { entry },
     });
     return { root, entry, mount, logPath: path.join(root, ERROR_LOG_FILENAME) };
@@ -359,6 +359,27 @@ try {
   const appliedEditor = async (row, change) => {
     row.options.config = { ...change(row.options.config) };
   };
+
+  const effortRow = await mountModelRow(appliedEditor, { llm: {
+    listProviders: () => [{ id: 'fixture' }],
+    listModels: async provider => ['fast','plain'].map(id => ({ provider, id, name:id })),
+    resolveModelInfo: async (provider,id) => ({ provider,id,...(id==='fast' ? {reasoning:{
+      efforts:[{id:'low',name:'Quick'},{id:'high',name:'Deep'}],defaultEffort:'high'}} : {}) }),
+  } });
+  const approve = (model,reasoningEffort) => callRoute(modelRoute(effortRow.mount),'POST',{
+    component:'model',provider:'fixture',model,reasoningEffort,
+  });
+  const approved = await approve('fast','low');
+  check('DSH reasoning levels are read back from the approved route', approved.status===200 &&
+    approved.json.model?.reasoning?.efforts?.[0]?.name==='Quick' &&
+    approved.json.model?.reasoningEffort==='low' && effortRow.entry.options.config.reasoningEffort==='low',
+    JSON.stringify(approved.json).slice(0,420));
+  check('unknown level cannot overwrite an approved setting', (await approve('fast','max')).status===400 &&
+    effortRow.entry.options.config.reasoningEffort==='low');
+  check('switching to a model without levels clears the old effort', (await approve('plain','')).status===200 &&
+    !effortRow.entry.options.config.reasoningEffort);
+  await effortRow.mount.dispose();
+  fs.rmSync(effortRow.root, {recursive:true,force:true});
 
   const throwingRow = await mountModelRow(async () => {
     throw new Error('the profile patch is read-only', { cause: new Error('EACCES: permission denied') });

@@ -10,7 +10,7 @@ const ctx=new Context(),llm=new LlmRuntime(ctx),calls=[];
 class PluginFixture extends LlmAdapter {
  constructor(route){super();this.route=route;this.preparations=0;}
  listModels(){return Promise.resolve([]);}
- resolveModel(provider,model){return Promise.resolve({provider,id:model,name:model,inputModalities:['text','image'],defaultMaxTokens:4096,reasoning:{efforts:[{id:'high',name:'High'}],defaultEffort:'high'}});}
+ resolveModel(provider,model){return Promise.resolve({provider,id:model,name:model,inputModalities:['text','image'],defaultMaxTokens:4096,reasoning:{efforts:[{id:'high',name:'High'},{id:'low',name:'Quick'}],defaultEffort:'high'}});}
  async prepareCall(provider,model,signal){this.preparations++;return super.prepareCall(provider,model,signal);}
  async *stream(request){calls.push(request);const index=calls.filter(c=>c.provider===this.route).length;if(index===1){yield{type:'block-end',index:0,block:{type:'tool-call',id:'call-'+this.route,name:'read_fixture',arguments:'{"value":"quoted 中文"}'}};yield{type:'finish',reason:{kind:'tool-calls'},replayState:{opaque:{signature:'fixture-signature',continuation:'fixture-id'},provider:this.route}};}else{yield{type:'text-delta',index:0,text:'完成'};yield{type:'finish',reason:{kind:'stop'},replayState:{opaque:{next:true}}};}}
 }
@@ -33,4 +33,10 @@ check('each turn receives a new single-use prepared call',a.preparations===2&&b.
 const native=await collectAssistant((async function*(){yield{type:'reasoning-delta',index:0,text:'思考'};yield{type:'text-delta',index:1,text:'回答'};yield{type:'finish',reason:{kind:'stop'},replayState:{providerState:'opaque'}}})(),selection,undefined,{BlockAssembler});
 check('DSH parser preserves mixed reasoning/text order',native.content[0].type==='reasoning'&&native.content[1].text==='回答');
 const refused=createLlmStreamFn({stream(){throw Error('must not dispatch')},prepareCall:async()=>({config:{provider:'route-b',model:'same-name'},stream(){throw Error('must not dispatch')}})},selection,{retry:{maxAttempts:1}});const errors=[];for await(const e of await refused(selection,{messages:[]}))errors.push(e);check('resolver cannot redirect to a same-name foreign route',errors.at(-1).error.failureCode==='INVALID_PREPARED_CALL');
+const marks=[];
+const explicit={...selection,reasoningEffort:'low'};
+const quick=createLlmStreamFn(llm,explicit,{BlockAssembler,onTiming:event=>marks.push(event)});
+for await (const event of await quick(explicit,{messages:[{role:'user',content:[{type:'text',text:'test'}]}]})) {}
+check('explicit approved effort reaches the native prepared request',calls.at(-1).reasoningEffort==='low');
+check('first output and model end timings emitted once',marks.join(',')==='request,firstOutput,modelEnd');
 disposeA();disposeB();console.log(`PASS ${count} actual DSH resolver/parser checks; in-memory adapter fixtures only, no credentials or provider HTTP calls`);

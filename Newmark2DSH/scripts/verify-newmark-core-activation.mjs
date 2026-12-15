@@ -301,7 +301,7 @@ try {
 
     check(
       'the core row carries the shared root, the compose flag and the authorised model',
-      Object.keys(coreRow.Config.dict).join(',') === 'root,compose,model,modelProvider,newMateWatchRoot,autoUpdate',
+      Object.keys(coreRow.Config.dict).join(',') === 'root,compose,model,reasoningEffort,modelProvider,newMateWatchRoot,autoUpdate',
       Object.keys(coreRow.Config.dict).join(', '),
     );
     check('the shared root defaults to the conventional Newmark path', coreRow.Config({}).root === '');

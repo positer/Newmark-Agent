@@ -10,11 +10,17 @@ Newmark2DSH 将 Newmark 的持久记忆、桌面自动化与私人秘书式陪�
 
 **阅读导航：** [整体能力](#从一次聊天到持续的工作与陪伴) · [五个子组件](#五个子组件逐一认识) · [Dev / rDev](#dev-与-rdev按工作范围选择预设) · [快速开始](#快速开始) · [平台支持](#平台支持与验证范围) · [数据与协作](#本地数据与组件协作) · [项目结构](#项目结构与开发入口)
 
+## 桌面操作与窗口截图
+
+普通本地对话与 NewMate 共用虚拟桌面。插件内置实体桌面仅向 NewMate 开放。窗口输入传入 `window_handle` 和 `observe_after: true`，即可在同一次调用中获取反馈。若观察失败，只重试观察。
+
+Windows 按目标窗口的 DPI 生成完整截图。返回的 `image_client_rect` 标出缩放后图片中的客户区。NewMate 同一轮可并行读取两个不同窗口，任一路空闲后接手下一项。输入和接管切换保持串行。Linux 需要 X11，macOS Space 与用户共享输入，仍待硬件验收。
+
 ## 从一次聊天，到持续的工作与陪伴
 
 ### DSH 0.3 系列适配
 
-0.3.117 已用 Windows x64 的 0.3.0-alpha.1 运行时验证。切换执行主机后，MemoryLab 的读取、检索和标签导航仍查询共享库，Agent API 可查询状态和目录，NewMate 可以查看状态，heartBeat 可以查询会话活动及按原有身份校验恢复目标。更改记忆、调用其他工具、桌面操作和重启仍需本机执行。远程主机测试使用模拟目标，未连接 SSH。
+已用 Windows x64 的 0.3 系列预览版 运行时验证。切换执行主机后，MemoryLab 的读取、检索和标签导航仍查询共享库，Agent API 可查询状态和目录，NewMate 可以查看状态，heartBeat 可以查询会话活动及按原有身份校验恢复目标。更改记忆、调用其他工具、桌面操作和重启仍需本机执行。远程主机测试使用模拟目标，未连接 SSH。
 
 
 想象你正在维护一个长期项目：MemoryLab 留下项目约定和研究线索，下一次需要时可按标签找回；Dev 在代码仓库里规划、实现并整理记录；ComputerUse 打开只能通过窗口操作的应用；NewMate 根据已有记忆回应你，也能在约定时间激活一轮对话或发送原文提醒。更新宿主前登记后续任务，heartBeat 会在新进程就绪后交接，让原对话在重启后收到已经登记的后续任务。
@@ -53,6 +59,8 @@ Newmark2DSH 将 Newmark 的持久记忆、桌面自动化与私人秘书式陪�
 
 - 启用 DSH「插件 → 更多 → 实验性 → 计算机操作」后，NewMate 在当前轮次显示官方 CU 的宿主授权选项。用户也可在 NewMate 指定插件内置 CU，通过 `mouse_mode: "real"` 接管实体桌面。普通 DSH 对话中的插件 CU 仅操作显式启动的虚拟桌面。Windows 上，官方操作显示原生动态环绕边框，插件接管点亮共享桌宠轮廓。
 - 使用 Newmark2DSH 操作虚拟桌面时，先调用 `computer_use` 的 `takeover_start`，指定 `mouse_mode: "virtual"`。Windows / Linux 指定 `desktop: "hidden"`，macOS 指定 `desktop: "space"` 并传入该 Space 的窗口句柄。用 `app_observe` 查看窗口，完成后调用 `takeover_stop`。
+- 虚拟桌面工具开放给所有本地 DSH 对话。传入明确的 `window_handle` 后，可在 `app_click`、`app_type`、`app_key`、`app_scroll`、`app_activate` 中设置 `observe_after: true`，一次调用获得输入回执和后续观察。模型和宿主支持图片时可直接看到截图。若只有观察失败，单独重试 `app_observe`，避免重复提交。
+- 插件内置实体桌面 CU 仅供 NewMate 在用户授权的任务中使用。每次操作显式传入 `mouse_mode`。Windows/Linux 的 `screen_capture` 仅接受 `real`。macOS 通过 `observe` 获取屏幕或前台辅助功能信息。Linux 需要 X11，原生 Wayland 尚未支持。macOS 仍待原生硬件验收。
 - 虚拟桌面由发起会话持有。Windows 隐藏桌面和 Linux Xvfb 提供各自的隔离环境。macOS Space 绑定指定窗口，仍共享系统输入。
 
 

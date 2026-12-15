@@ -1704,8 +1704,8 @@ try {
   const initialization = await memoryContextDefinition.execute({});
   /* ComputerUse is switched off here, while newmate_ask is contributed only to NewMate. */
   check(
-    'initialization advertises RAG, carries short memory and names disabled tools',
-    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 4 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['computer_use', 'newmate_fetch', 'newmate_search', 'screen_capture']),
+    'initialization advertises RAG, carries short memory and omits disabled CU and names missing web tools',
+    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 4 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['newmate_fetch', 'newmate_search']),
     JSON.stringify({ retrieval: initialization.longTermMemory, short: initialization.shortMemory?.length, tools: initialization.tools?.length, missing: initialization.toolsMissing }),
   );
   const rag = await mount.tools.get('memory_lab_query').execute({query:'metadata only, never in the bootstrap', mode:'rag'});
@@ -1714,9 +1714,9 @@ try {
       !JSON.stringify(initialization).includes('metadata only, never in the bootstrap'),
   );
   check(
-    'every exposed tool carries its parameter schema, and exposed plus missing is exactly the run allow list',
+    'every exposed tool carries its parameter schema, and exposed plus missing is exactly the run allow list without disabled CU',
     initialization.tools.every((tool) => tool.parameters && tool.parameters.type === 'object') &&
-      JSON.stringify([...initialization.tools.map((tool) => tool.name), ...initialization.toolsMissing].sort()) === JSON.stringify([...NEWMATE_RUN_TOOLS].sort()),
+      JSON.stringify([...initialization.tools.map((tool) => tool.name), ...initialization.toolsMissing].sort()) === JSON.stringify(NEWMATE_RUN_TOOLS.filter(name => !['computer_use', 'screen_capture'].includes(name)).sort()),
     initialization.tools.map((tool) => tool.name).join(', '),
   );
   check(

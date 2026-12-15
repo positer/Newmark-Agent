@@ -483,7 +483,7 @@ try {
   /* A target id that was never handed out. The backend refuses before it touches a lane, a
    * pointer, a window or the lease — `lib/win32.js` resolves the id first — so this drives a
    * real backend failure with no side effect on the desktop. */
-  const refused = await runPrivate({ action: 'click', target_id: 'newmark-gate-no-such-target', x: 1, y: 1 });
+  const refused = await runPrivate({ action: 'click', mouse_mode: 'real', target_id: 'newmark-gate-no-such-target', x: 1, y: 1 });
   const refusedCode = String(refused?.code || refused?.error_code || '');
   const cuLines = lines(cuLogPath);
   check(

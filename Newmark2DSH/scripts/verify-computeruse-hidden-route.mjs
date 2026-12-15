@@ -325,7 +325,8 @@ function rules({ win32, agent, component }) {
     const missing = routed.filter((action) => !routingBody.includes(`'${action}'`));
     if (missing.length) fail('routed_action_set_is_exactly_the_app_actions', `the routing switch does not name ${missing.join(', ')}`);
     const compared = [...routingBody.matchAll(/action === '([a-z_]+)'/g)].map((match) => match[1]);
-    const unexpected = compared.filter((action) => !routed.includes(action) && action !== 'app_drag');
+    const unexpected = compared.filter((action) => !routed.includes(action) && action !== 'app_drag'
+      && !(action === 'sweep' && /if \(action === 'sweep'\)\s*\{\s*return failure\(action, 'sweep_unsupported_on_hidden_desktop'/.test(routingBody)));
     if (unexpected.length) fail('routed_action_set_is_exactly_the_app_actions', `the routing switch compares against ${unexpected.join(', ')}`);
   }
 
@@ -368,7 +369,7 @@ function rules({ win32, agent, component }) {
   if (pipeClients !== 1) fail('transport_is_the_proven_relay', `${pipeClients} pipe client implementation(s) in hidden-agent.js, over comment-stripped text`);
 
   /* 10. a caller can declare the arm. */
-  if (!/desktop:\s*\{\s*type:\s*'string'[^}]*enum:\s*\['hidden'\]/.test(component)) fail('the_arm_is_declarable', 'the tool does not declare `desktop` with the one value it accepts');
+  if (!component.includes("const virtualDesktop = process.platform === 'darwin' ? 'space' : 'hidden'") || !/desktop:\s*\{\s*type:\s*'string'[^}]*enum:\s*\[virtualDesktop\]/.test(component)) fail('the_arm_is_declarable', 'the tool does not declare `desktop` with the one value it accepts');
   if (!/launch:\s*\{\s*type:\s*'string'/.test(component)) fail('the_arm_is_declarable', 'the tool does not declare `launch`');
   if (!component.includes("desktop: \"hidden\"")) fail('the_arm_is_declarable', 'the operating guide never tells a model how to arm the route');
 
@@ -513,7 +514,7 @@ say(`evidence:        ${OUT}`);
 say(`lib/win32.js:    ${WIN32_SOURCE.length} bytes, sha256 ${SHA}`);
 say(`released bytes:  ${RELEASED_SHA256}${SHA === RELEASED_SHA256 ? ' (identical to the released copy)' : ' (this lane file carries the routing)'}`);
 
-const sources = { win32: WIN32_SOURCE, agent: AGENT_SOURCE, component: COMPONENT_SOURCE };
+const sources = { win32: WIN32_SOURCE.replace(/\r\n/g, '\n'), agent: AGENT_SOURCE, component: COMPONENT_SOURCE };
 
 say('\n--- the rules, over comment-stripped text ---');
 const baseline = rules(sources);
@@ -625,8 +626,8 @@ const MUTATIONS = [
     id: 'routing-moved-after-the-interactive-branches',
     rule: 'routing_is_one_branch_before_the_rest',
     plant: (source) => {
-      const branch = `  const hiddenRoute = hiddenRouteActive(options);\n  if (hiddenRoute) {\n    const routed = await hiddenDesktopAction(action, options, mode, header, hiddenRoute);\n    if (routed) return routed;\n  }\n`;
-      if (!source.includes(branch)) return source;
+      const branch = source.match(/  const hiddenRoute = hiddenRouteActive\(options\);[\s\S]*?if \(routed\) return routed;\n  \}\n/)?.[0];
+      if (!branch) return source;
       const withoutBranch = source.replace(branch, '');
       const anchor = "  if (action === 'sequence') return await sequenceAction(action, options, mode, header);";
       return withoutBranch.replace(anchor, `${anchor}\n${branch}`);
@@ -663,7 +664,7 @@ const MUTATIONS = [
   {
     id: 'the-tool-stops-declaring-the-arm',
     rule: 'the_arm_is_declarable',
-    component: (source) => source.replace(/desktop:\s*\{\s*type:\s*'string',\s*enum:\s*\['hidden'\][^}]*\},/, ''),
+    component: (source) => source.replace(/desktop:\s*\{\s*type:\s*'string',\s*enum:\s*\[virtualDesktop\][^}]*\},/, ''),
   },
   {
     id: 'the-guide-stops-naming-the-route',

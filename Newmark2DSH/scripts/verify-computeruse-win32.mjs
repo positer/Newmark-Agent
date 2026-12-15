@@ -29,7 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_PATH = fileURLToPath(new URL('../packages/newmark-core/components/computeruse/lib/win32.js', import.meta.url));
-const SOURCE = fs.readFileSync(MODULE_PATH, 'utf8');
+const SOURCE = fs.readFileSync(MODULE_PATH, 'utf8').replace(/\r\n/g, '\n');
 const IS_WINDOWS = process.platform === 'win32';
 
 /* ------------------------------------------------------------------ *

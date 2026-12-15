@@ -1546,6 +1546,9 @@ for (const [label, script] of [
    * the allow-list conditions (a user-initiated turn gets the desktop tools, an autonomous
    * check-in does not), the lease owner and the release it must not skip, and the live event
    * channel from agent-api's receipt view out to the page, the state tool and the MCP status. */
+  ['CU read handoff and input barriers', 'verify-cu-handoff.mjs'],
+  ['NewMate CU mode isolation', 'verify-newmate-cu-modes.mjs'],
+  ['NewMate official CU bridge', 'verify-newmate-cu-bridge.mjs'],
   ['NewMate ComputerUse + live loop gate', 'verify-newmate-agent-loop.mjs'],
   /* The three conversation tools are the bundle's only actions on someone else's conversation:
    * creating one costs the user a real model turn, delivering into one wakes it, and reading one

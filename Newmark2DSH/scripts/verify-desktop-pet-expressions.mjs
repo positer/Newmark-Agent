@@ -16,7 +16,7 @@ const out = path.resolve(process.argv[2] || path.join(here, '../evidence/pet-exp
 const pkg = path.resolve(here, '../packages/newmark-core');
 const probeFile = path.join(here, 'lib/desktop-pet-render-probe.ps1');
 const POWERSHELL = 'powershell.exe';
-const EXPRESSIONS = ['neutral', 'thinking', 'idea', 'happy', 'confused', 'working'];
+const EXPRESSIONS = ['neutral', 'thinking', 'idea', 'happy', 'confused', 'working', 'listening'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -296,8 +296,8 @@ try {
     }
   }
 
-  buildContactSheet(darkEntries, 'dark', path.join(out, 'expressions-sheet-dark.png'));
-  buildContactSheet(lightEntries, 'light', path.join(out, 'expressions-sheet-light.png'));
+  buildContactSheet(darkEntries, 'dark', path.join(out, 'expressions-sheet-dark.png'), 4);
+  buildContactSheet(lightEntries, 'light', path.join(out, 'expressions-sheet-light.png'), 4);
   check(`generated dark & light visual acceptance sheets (${captureMode})`, fs.existsSync(path.join(out, 'expressions-sheet-dark.png')) && fs.existsSync(path.join(out, 'expressions-sheet-light.png')));
 
   // Verify enter/settled/exit transition progression & alpha fade via --render-expression

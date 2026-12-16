@@ -1705,7 +1705,7 @@ try {
   /* ComputerUse is switched off here, while newmate_ask is contributed only to NewMate. */
   check(
     'initialization advertises RAG, carries short memory and omits disabled CU and names missing web tools',
-    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 4 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['newmate_fetch', 'newmate_search']),
+    initialization.longTermMemory?.available && initialization.longTermMemory?.mode === 'rag' && !('tree' in initialization) && !('tags' in initialization) && Array.isArray(initialization.shortMemory) && initialization.tools?.length === NEWMATE_RUN_TOOLS.length - 5 && JSON.stringify(initialization.toolsMissing) === JSON.stringify(['newmate_fetch', 'newmate_search']),
     JSON.stringify({ retrieval: initialization.longTermMemory, short: initialization.shortMemory?.length, tools: initialization.tools?.length, missing: initialization.toolsMissing }),
   );
   check('initialization carries the complete canonical tag directory as names only, including the newly created probe tag but not its body', initialization.tagDirectory?.complete === true && initialization.tagDirectory.status === 'ok' && initialization.tagDirectory.count === initialization.tagDirectory.names.length && initialization.tagDirectory.names.includes('#init-probe') && initialization.tagDirectory.names.every(n => n.startsWith('#')) && !JSON.stringify(initialization.tagDirectory).includes('Initialization Probe') && !JSON.stringify(initialization.tagDirectory).includes('metadata only, never in the bootstrap'), JSON.stringify({ count: initialization.tagDirectory?.count, sample: initialization.tagDirectory?.names?.slice(0, 3) }));
@@ -1717,7 +1717,7 @@ try {
   check(
     'every exposed tool carries its parameter schema, and exposed plus missing is exactly the run allow list without disabled CU',
     initialization.tools.every((tool) => tool.parameters && tool.parameters.type === 'object') &&
-      JSON.stringify([...initialization.tools.map((tool) => tool.name), ...initialization.toolsMissing].sort()) === JSON.stringify(NEWMATE_RUN_TOOLS.filter(name => !['computer_use', 'screen_capture'].includes(name)).sort()),
+      JSON.stringify([...initialization.tools.map((tool) => tool.name), ...initialization.toolsMissing].sort()) === JSON.stringify(NEWMATE_RUN_TOOLS.filter(name => !['computer_use_fast', 'computer_use', 'screen_capture'].includes(name)).sort()),
     initialization.tools.map((tool) => tool.name).join(', '),
   );
   check(

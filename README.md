@@ -17,6 +17,9 @@
 
 ## Newmark2DSH 插件
 
+本地构建已在 DSH 0.3 系列预览版 的原生工具注册表上验证五个组件。安装与验证范围见 [Newmark2DSH](Newmark2DSH/README.md)。
+
+
 NewMate 在开启陪伴时按本地时段显示问候，文案随日期轮换。它还支持可热重载且随版本增补新成员的 pretoken 检查与通信工具族，以及按模型窗口预算执行的长期对话衔接。
 
 桌面端可以把 **Newmark2DSH** 装进 DeepSeek Harness，让持久记忆、桌面自动化与私人秘书式陪伴进入 DSH 会话：
@@ -24,9 +27,9 @@ NewMate 在开启陪伴时按本地时段显示问候，文案随日期轮换。
 | 组件 | 帮你完成什么 |
 | --- | --- |
 | **MemoryLab** | 长期树状记忆、全量本地 RAG 段落索引与短期任务交接 |
-| **ComputerUse** | 插件负责虚拟桌面及实体桌面回退，Windows 官方 CU 调用时显示环绕特效 |
+| **ComputerUse** | 插件负责虚拟桌面及实体桌面回退；Windows 上每次实际输入自动回传独立的前后全屏截图、点击时间戳和前后说明，支持一次批量发送固定点击序列；Windows 官方 CU 调用时显示环绕特效 |
 | **Agent API** | 用统一接口发现工具、派发工具、调用授权模型完成一次 Agent 运行 |
-| **NewMate** | 按任务召回长期记忆的对话、稳定核心记忆（5k 上限）、先通读工作区变动再提醒的低打扰主动联系、定时待办、自己刷新与管理会话 |
+| **NewMate** | 按任务召回长期记忆的对话、稳定核心记忆（5k 上限）、先通读工作区变动再提醒的低打扰主动联系、定时待办、自己刷新与管理会话；用户发起的轮次还能在宿主权限与沙箱内调用宿主的文件、命令与网页工具（宿主自身没有 shell 工具时退回内置 `newmate_shell`，按平台从 PowerShell 7 → 5.1 → cmd 或 bash → sh 选择），主动检查轮次不带这些工具；DSH 本体对话可用异步 `newmate_chat` 转达并取回回答，NewMate 会把这类输入与页面聊天、微信区分标注为「DSH 对话」；纯社交和低风险普通对话可走只读轻量路由，请求实际工作时保留完整工具 |
 | **heartBeat** | 登记重启后任务，在宿主恢复后可靠交接并留下消费回执 |
 
 写法、配置页、版本管理与更新说明在 [Newmark2DSH 产品页](Newmark2DSH/README.md)；完整文件树与实现记录见 [OVERVIEW.md](Newmark2DSH/OVERVIEW.md) 与 [维护约定](Newmark2DSH/taste.md)。
@@ -145,3 +148,65 @@ Copyright © 2025 Newmark AI. All rights reserved. 具体许可边界见 [LICENS
 ## NewMate 静默回复
 
 NewMate 可在确认、致谢或主动检查没有新进展时自行判断并静默完成。聊天和委托待办照常结算，静默结果不会生成桌宠气泡或转发到微信 ClawBot。
+
+Newmark2DSH 的 NewMate 在对话初始化时加载 MemoryLab 全树标签名，同步提供按需检索和 DSH 对话回访能力。参见 [插件说明](Newmark2DSH/README.md)。
+
+
+## 2026-12-16 · NewMate 双层桌面执行实验
+
+Windows 桌面协作增加实验性低风险自动放行、主脑纠偏与角色标记。默认关闭。 [组件说明](Newmark2DSH/OVERVIEW.md) · [实测记录](Newmark2DSH/archive/20261216-0004-reflex/report.md)
+
+
+## 2026-12-16 · NewMate 预期驱动执行
+
+实验功能可按预期画面推进本地桌面任务，支持超时恢复、界面重排和主脑接管。默认关闭。 [复杂任务与激活测试](Newmark2DSH/archive/20261216-plan-cu/report.md)
+
+## 2026-12-16 · CU 范围授权与 Off
+
+NewMate 在准用模型页提供可选的 CU 分层执行。主代理只划定任务边界，快速模型固定关闭思考。可跟随主代理或指定支持图片与 Off 的路由。默认关闭，开启前提示双模型的截图传输及额度消耗。[实机结果](Newmark2DSH/archive/20261216-plan-cu/report.md)
+
+
+## 2026-12-16 · 随机突发反应测试
+
+新增隐藏窗口测试记录，比较 OpenCode Go 的 1214 Fast 和官方 Flash，并测量随机指令绘制至窗口接收点击的完整耗时。实验不会修改默认模型。[实测报告](Newmark2DSH/archive/20261216-0939-fast/report.md)
+
+
+## 2026-12-16 · 每 100 毫秒并行反射测试
+
+在独立的 DSH 练习窗口测试并行截图请求、三态回复和自动划除已完成项。实验未启用到日常配置。[并行实测](Newmark2DSH/archive/20261216-0954-pipeline/report.md)
+
+
+## 2026-12-16 CU 分层实机复核
+
+Windows 桌面分层执行仍处于工作区验证阶段。已授权且本地可辨识的突发操作可独立响应，复杂图标仍需云端判读。原版高 DPI 界面与云端路径尚未稳定达到 1 秒，未发布到日常安装包。
+
+
+## 2026-12-16 图标识别与连接诊断
+
+分层 CU 支持在同一会话复用已核验的低风险图标外观。每次重新定位并检查上下文。当前在 Windows 练习窗口验证，未发布。
+
+## CU 纯云响应目标
+
+Newmark2DSH 分层桌面操作的纯云响应发版目标为每次正确点击不超过 1200 ms。当前仍在验证，尚未达标。
+
+## 2026-12-16 · NewMate 直接操作键控游戏
+
+`computer_use_fast` 的箭头/组合键可由主循环用 `observe`（带画面）→ `act`（`key down` 等）直接投递，并在投递后回传自动前后截图；`op:"task"` 仅用于短表单/对话框，NewMate 不再用程序脚本或额外浏览器实例替代已授权的桌面操作。[排查与修复记录](Newmark2DSH/archive/20261216-2245-newmate-2048/report.md)
+
+## 2026-12-16 · 真实 Edge 2048 复测与方向键修复
+
+直接发信给 NewMate 的实测确认：旧安装包能真实左/右键点击、输入文本并触发 `ctrl+f/l/a` 与缩放组合，但裸方向键全部“回执成功、盘面不动”。工作区已将方向键等扩展键改走携带 `KEYEVENTF_EXTENDEDKEY` 的原生虚拟键投递，并修好 Windows 键收据与关闭弹窗后的误报；工作区代码在同一真实 Edge 2048 上复测四方向均生效（分数 4→8→16）。运行中安装包尚未重装，仍为旧行为。[实测与修复记录](Newmark2DSH/archive/20261216-2256-newmate-live-fastcu/report.md)
+
+## 2026-12-16 · 本机安装已生效
+
+已将修复后的 Newmark2DSH 本机打包为 `newmark2dsh-0.3.120-cu-516E2B652A.tgz`，经 `plugin_manager install_bundle` 写入本地 desktop profile 并完成托管重启；新宿主已加载新工具声明与新桌宠。安装文件、tarball 解包内容与工作区三方哈希一致，profile 共享 `pnpm-workspace.yaml` 的 scoped 条目已恢复合法引号。安装后的 NewMate 短回归因当前 real 窗口列表未列出 Edge 而阻塞（未误发按键），端到端桌宠复测待 Edge 窗口可枚举后再跑。[安装与核验记录](Newmark2DSH/archive/20261216-2327-local-install/report.md)
+
+## 2026-12-17 · 真实桌面单应用非占用 use 与 pixel 标架网
+
+`computer_use_fast` 的 `desktop_mode:"real"` 新增可随时切换的两种范围：全桌面 `occupancy:"desktop"` 继续实体前台键鼠与租约；单应用 `occupancy:"app"` / 专用入口 `{op:"use", window_handle, plan?}` 只向一个既有窗口投递 posted messages，不激活前台、不移动光标、不发实体键鼠，且在全桌面 real 租约持有期间仍可用。`observe`/`op:"use"` 的截图默认按客户区裁切并叠加带 X/Y 像素标签的青色标架网，返回 `pixel_grid` 元数据，`grid:false` 可取原图；Win32 快速层把像素标签换算为 DPI 安全的归一化坐标。工作区实测 witness：后台窗口收到 posted 文本 `HELLO_POST`、网格坐标 `(442,318)` 精确命中蓝色圆（canvas_click 442,138），前台/系统光标不变；真实租约持有期间仍可后台点击。最终包安装重启后，独立零上下文 `agent_api_send`（仅允许 `computer_use_fast`、5轮4次工具调用）自主选用 app occupancy 观察带标架图，读出圆心 `(443,318)` 并后台点击，witness 实收 `canvas_click x=443,y=138`、前台不变，证明不靠对话上下文即可上手。[实现、测试与安装记录](Newmark2DSH/archive/20261217-0008-app-use-pixel-grid/report.md)
+
+同日追加修复 NewMate 页面输入框的周期性刷新：当陪伴桌宠运行时，页面麦克风实际走原生 pet 的自适应分段转写，partial/最终尾包经服务端 `applyServerVoiceOverlay` 改写共享草稿，再由页面轮询 `setText`。现把语音草稿结算与 overlay 矫正限定在语音会话开启（录音或 transcribing 收尾）期间：服务端拒绝 idle/error 时的迟到 voice-source draft，页面先应用 voice 状态再判迟到草稿、fallback 结算二次检查窗口，并为受控 textarea 增加 compositionstart/end 保护，输入法合成期间不接受外部 setText、不向服务器报告半成品，只在合成结束后结算。新增 40 项门禁（含真实控制器与真实 HTTP 路由），原语音/聊天/临时消息/统一循环回归全过。详见[修复与验收](Newmark2DSH/archive/20261217-0008-app-use-pixel-grid/report.md#五安装与运行时修复newmate-页面语音输入只在其开启时结算)。
+
+## 2026-12-16 · NewMate 跨轮 agent-loop 连续上下文
+
+NewMate 此前只把用户可见的输入、中间回复与最终答复存入时间线；自己的工具调用、结果、失败/中断过程只在运行中的内存快照里，下一轮看不到。现新增有界的本机 `loopTraces`：每轮真实的思考节选、工具调用与结果、失败/中断状态随轮次落盘，下一轮以 `role:"assistant", kind:"agent-loop"` 按时间顺序注入「近期对话」并标注不是用户输入；记忆扫掠也会摘要这些动作，旧 epoch 的 trace 不重复注入。成功的纯文本回合不重复存，失败/中断即使没有最终答复也保留过程。[排查、实现与验证](Newmark2DSH/archive/20261216-2350-agentloop-context/report.md) 已打包 `newmark2dsh-0.3.120-loopctx-308416A68D.tgz` 安装并托管重启；真实运行态回归：第一轮只回复 `REG_OK` 但内部调用了一次 `computer_use_fast windows`，第二轮禁止用工具仍准确答出工具名、参数与 `status:"listed"`。

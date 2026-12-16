@@ -734,7 +734,7 @@ check(
      * '/newmark-newmate/upload' for the page's byte route. Both halves are now stated so the next
      * addition cannot pass by making the count agree with itself. */
     return queries.size === 1 && queries.has('?view=newMate') &&
-      distinct.size === 8 && distinct.has('/newmark-newmate/upload') && distinct.has('/newmark-newmate/loop') && distinct.has('/newmark-newmate/events') && distinct.has('/newmark-core/components') && distinct.has('/newmark-memorylab/short-memory') && distinct.has('/newmark-newmate') && distinct.has('/newmark-computeruse/menu-theme') && distinct.has('/newmark-core/update') &&
+      distinct.size === 11 && distinct.has('/newmark-newmate/stt/status') && distinct.has('/newmark-newmate/stt/prepare') && distinct.has('/newmark-newmate/stt/transcribe') && distinct.has('/newmark-newmate/upload') && distinct.has('/newmark-newmate/loop') && distinct.has('/newmark-newmate/events') && distinct.has('/newmark-core/components') && distinct.has('/newmark-memorylab/short-memory') && distinct.has('/newmark-newmate') && distinct.has('/newmark-computeruse/menu-theme') && distinct.has('/newmark-core/update') &&
       [...distinct].every((url) => url.startsWith('/') && !url.startsWith('//')) &&
       channels.length >= 1 &&
       !client.includes('EventSource') &&

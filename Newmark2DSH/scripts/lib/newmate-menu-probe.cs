@@ -56,8 +56,11 @@ internal static class NewMateMenuProbe {
                 web.CoreWebView2.NavigationCompleted += delegate { navCount++; };
 
                 string btnCount = await web.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('button').length");
-                if (btnCount != "0") throw new Exception("Expected zero buttons in capsule, got " + btnCount);
-                Console.WriteLine("PASS capsule input has zero buttons");
+                if (btnCount != "1") throw new Exception("Expected exactly 1 voice button in capsule, got " + btnCount);
+                string voiceId = await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('button').id");
+                if (voiceId != "\"capsule-voice\"") throw new Exception("Expected #capsule-voice button, got " + voiceId);
+                await web.CoreWebView2.ExecuteScriptAsync("window.newmateVoiceState('recording'); window.newmateVoiceState('idle');");
+                Console.WriteLine("PASS capsule input has exactly one #capsule-voice button");
 
                 string activeId = await web.CoreWebView2.ExecuteScriptAsync("document.activeElement && document.activeElement.id");
                 if (activeId != "\"capsule-input\"") throw new Exception("Capsule input not focused: " + activeId);

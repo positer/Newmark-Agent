@@ -106,7 +106,7 @@ const TOOL_NAMES = {
     'memory_lab_root_tags',
     'memory_lab_subtag_tree',
   ],
-  computerUse: ['computer_use'],
+  computerUse: ['computer_use_fast'],
   agentApi: ['agent_api_state', 'agent_api_catalog', 'agent_api_tool', 'agent_api_send'],
 };
 
@@ -139,24 +139,24 @@ try {
   for (const name of TOOL_NAMES.agentApi) check(`agent-api registers ${name}`, both.tools.has(name));
   const provider = { providerName: undefined };
   const recent = await mountCore({ packagesDir, root: LIVE_ROOT, services: { computerUse: provider } });
-  const virtualCu = recent.tools.get('computer_use');
-  const publishedActions = virtualCu.parameters.properties.action.enum;
+  const fastCu = recent.tools.get('computer_use_fast');
+  const publishedOps = fastCu.parameters.properties.op.enum;
+  const publishedModes = fastCu.parameters.properties.desktop_mode.enum;
   const privateCu = recent.provided.get('newmarkComponents').newMateDesktopTools;
-  check('the host publishes virtual lifecycle and observation, while NewMate receives private capture',
-    ['takeover_start', 'takeover_stop', 'app_observe'].every(name => publishedActions.includes(name))
-      && virtualCu.parameters.properties.mouse_mode.enum.join() === 'virtual'
-      && !recent.tools.has('screen_capture') && Boolean(privateCu.screen_capture));
+  check('the host publishes computer_use_fast with virtual+real desktop_mode, while NewMate receives private desktop tools',
+    ['takeover_start', 'takeover_stop', 'observe', 'apply', 'act', 'task', 'raw'].every(name => publishedOps.includes(name))
+      && publishedModes.join(',') === 'real,virtual'
+      && !recent.tools.has('computer_use') && !recent.tools.has('screen_capture')
+      && Boolean(privateCu.computer_use_fast && privateCu.computer_use && privateCu.screen_capture));
   const ordinary = { agent: { session: { id: 'fixture-dsh-conversation' } } };
-  for (const providerName of ['dsh-cua', undefined]) {
-    provider.providerName = providerName;
-    const realRequest = await virtualCu.execute({ action: 'takeover_start', mouse_mode: 'real' }, ordinary);
-    check('an ordinary session cannot take over the real desktop with or without official CU',
-      realRequest.code === 'virtual_desktop_required'
-        && recent.tools.get('computer_use') === virtualCu && !publishedActions.includes('sweep'));
-  }
+  const invalidMode = await fastCu.execute({ op: 'status', desktop_mode: 'invalid' }, ordinary);
+  check('computer_use_fast rejects unsupported desktop_mode values',
+    invalidMode.ok === false && invalidMode.code === 'invalid_desktop_mode');
   const forged = await privateCu.computer_use.execute({ action: 'takeover_start', mouse_mode: 'real', owner_id: 'newmate' }, ordinary);
-  check('the private tool rejects an ordinary session even if arguments claim the NewMate owner',
-    forged.outcome.value.code === 'newmate_desktop_scope_required');
+  const forgedFast = await privateCu.computer_use_fast.execute({ op: 'takeover_start', desktop_mode: 'real' }, ordinary);
+  check('private tools reject an ordinary session even if arguments claim the NewMate owner',
+    forged.outcome.value.code === 'newmate_desktop_scope_required' &&
+      forgedFast.outcome.value.code === 'newmate_desktop_scope_required');
   check('each of the six parts contributes its own index injection', both.taps.length === 6, `count: ${both.taps.length}`);
 
   const page = both.html();

@@ -1,5 +1,23 @@
 # Newmark Agent Overview
 
+## 2026-12-12 · DSH 0.3.0-alpha.1 / Newmark2DSH 0.3.117
+
+[组件与测试清单](Newmark2DSH/OVERVIEW.md)记录五个组件的执行主机适配。Newmark2DSH/dist/ 保存本机独立运行时及插件包，脚本和归档分别位于 scripts/ 与 archive/。[操作记录](Newmark2DSH/archive/20261212-1858-dsh030/report.md)区分独立运行时、默认安装与已加载进程。
+
+
+## 2026-12-10 newmate_shell 退路工具
+
+- `Newmark2DSH/packages/newmark-core/components/newmate/lib/shell.js` 新增 `newmate_shell`：仅在宿主的 shell 工具（`pwsh`/`bash`/`shell`）不可用时出现；Windows 依次 PowerShell 7 → Windows PowerShell 5.1 → cmd，macOS/Linux 依次 bash → sh，spawn 失败即推进；每次调用独立进程，有超时、输出上限与工作目录校验。
+- `components/newmate/{component.js,index.js,lib/persona.js}` 与 `client.js` 完成挂载、判据与页面标签；新增 `scripts/verify-newmate-shell.mjs`（21 条，真起进程）与 `verify-newmate-runtime-policy.mjs` 的 3 条断言（23/23）。
+- 详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md) 与 [本轮记录](Newmark2DSH/archive/20261210-160645-newmate-shell-fallback/report.md)。
+
+## 2026-12-10 NewMate 宿主通用工具作用域对齐（修复「没有 shell 工具」）
+
+- 本机实测复现用户报告：NewMate 的初始化载荷只有宿主组合层 7 个通用工具，没有 `pwsh`/`read`/`write`。两条根因：PTC 呈现的绑定对话只暴露 `run_code`，独立对话（页面/桌宠/微信）落在没有文件与 shell 工具的宿主组合层。
+- `Newmark2DSH/packages/newmark-core/components/newmate/{component.js,index.js,lib/official-cua-bridge.js}` 让 NewMate 自己的 run 在无对话作用域或对话作用域非原生呈现时，借用本包已有的原生侧 Agent 作用域（`standard` 预设、`newmate-cua-` 前缀、隐藏）。
+- `scripts/verify-newmate-runtime-policy.mjs` 16 → 20 条断言并通过；21 道 NewMate/core 门禁全绿。未安装、未重启、未跑宿主门禁（本机 DSH 在 `app.asar` 内）。
+- 详见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md) 与 [本轮记录](Newmark2DSH/archive/20261210-155352-newmate-host-tool-reach/report.md)。
+
 ## 2026-12-09 NewMate 小标题
 
 - NewMate 陪伴小标题按设备本地时段和日期选取一条问候。源码、回归脚本与本机安装核验见 [Newmark2DSH 项目概览](Newmark2DSH/OVERVIEW.md)。
@@ -6292,3 +6310,109 @@ Newmark2DSH/README.md 重写为五组件完整介绍，Newmark2DSH/taste.md 固�
 ## NewMate 静默结算
 
 NewMate 的 `components/newmate/lib/reply-format.js` 解析模型的 `reply:false`，`components/newmate/component.js` 写入完成回执并推进重复待办，`components/newmate/lib/wechat-channel.js` 据此结清微信入站请求。独立回归入口为 `Newmark2DSH/scripts/verify-newmate-silent-reply.mjs`。
+
+## 2026-12-15 · CU 模型—工具协作、自动前后全屏与真实模型矩阵
+
+本机 Newmark2DSH 本地候选（包版本仍 0.3.120，未发布 npm）测试并优化 NewMate 实体/隐藏虚拟桌面和 DSH 标准对话公开虚拟 CU。ComputerUse 共享动作层现在对实际 app_* 投递在前后各抓一次独立全屏图，将全部 BEFORE/AFTER 图、说明、UTC 毫秒/ISO 点击时间一并随工具结果投递；`observe_after` 仍是额外第三张窗口图。Windows 隐藏桌面用自有桌面窗口合成整屏，绝不抓可见桌面；真实桌面用桌面 DC，自动抓图故障不重放输入。固定点击序列一次 `clicks` 批量投递，键首尾空白兼容归一并保留冲突/未知键拒绝；桌宠 mode.json 原子写入+重试修复真实 EBUSY。
+
+同机真实模型：NewMate 实体 16 个模型 20 个有效样本、隐藏桌面 8 个模型 10 个样本，全部四次按键/格子/坐标/随机码正确且工具零错误；DSH 标准对话 DeepSeek V4.1 Flash Max 原生调用公开工具 28.451 s，tool/result 含 4 对自动全屏图共8张。NewMate 实体中位 24.135 s、虚拟中位 23.045 s；最快稳定档 GPT-6 Luna Low 实体四次中位 15.759 s、虚拟三次中位 18.497 s，最终留在本机 NewMate 准用配置；原 DeepSeek Flash/Max 修复后 R9 为29.511 s、Low R13 23.170 s。全部请求、截图、原始回执、测试夹具与限制见 [执行报告](Newmark2DSH/archive/20261215-145335-cu-collab-efficiency/report.md)；子项目 README/OVERVIEW/taste 与源码同步，新增 `verify-cu-screen-context.mjs`、`verify-cu-pet-mode.mjs`，完整门禁 233 通过 / 0 失败 / 3 跳过。
+
+
+## 2026-12-15 · DSH 本体对话 → NewMate 工具提示与来源区分
+
+DSH 本体对话面向 NewMate 的模型工具说明已重写并集中到 `components/newmate/lib/mcp.js` 的共享常量：`newmate_chat` 明示仅在用户明确要联系 NewMate 时使用、异步非同步子代理、写自包含消息、保存 id 轮询终态后转述、pending 不重发；`newmate_message` 是单向桌宠气泡不产生回复；`newmate_task` 只排回受信任原 DSH 对话，不当作聊天；参数描述补齐，schema 仍不接受 source/target。
+
+NewMate 新增第四内置来源 `dsh_conversation`（徽标「DSH 对话」）：宿主身份 `dsh-session:<origin>` 经 `newmate_chat` 发起时自动落库 task 与 user message 的 source/sourceMeta/origin，NewMate 模型提示来源行为「DSH 本体对话转达…不是页面或微信输入」。页面/微信显式内部来源优先，无可信 DSH 身份的旧调用仍 chat_input；`newmate_task` wake 也记录 origin 与 via=`newmate_task`。合并/中途 steer 保留额外 source，旧历史不重标；客户端 fallback 徽标同步。新增 `verify-newmate-tool-guidance.mjs` 14项，`verify-newmate-message-source.mjs` 扩到37项；聊天/循环/自激活/待办等专项全部通过。
+
+实机 DSH 标准模式新对话真实模型只发一次 `newmate_chat`（mode=start），两次状态轮询（先 running 后 completed），未用 `newmate_message/newmate_task`，转告 NewMate 原话「NM-DSH-1718 已收到。」；turn 20.819 s，NewMate任务4.786 s。持久任务与用户消息 source=`dsh_conversation`、sourceMeta.via=`newmate_chat`、origin=该DSH会话，页面真实显示「DSH 对话」徽标。完整记录见 [归档报告](Newmark2DSH/archive/20261215-170322-newmate-dsh-source/report.md)。
+
+
+## 2026-12-15 · NewMate 首响应：轻量对话路由与上下文有界
+
+固定用户选定 DeepSeek V4.1 Flash 1214 Max，诊断显示完整路径纯社交请求约24,890–25,024 tokens/轮，本地请求准备仅25–140 ms；首输出约3.6–5.9 s来自供应商模型推理。新增 `newmate/lib/fast-chat.js`：纯社交零工具schema`directReply`；低风险普通问答仅暴露只读记忆/表达工具；带动作、文件、代码、工具、附件、URL、非聊天等保留完整工具；普通近期历史统一有界（10条/7200字符，单条首尾保留）。`agentLoop.usage` 现在公开供应商 input/output/cache/total 供诊断。实机纯社交三句 input总用量均值24,947→11,428 tokens（-54.2%），墙钟均值5,131→4,051 ms（-21.0%），首输出均值3,786→2,750 ms（-27.4%）；供应商波动大、并非每句都更快，但工具schema成本稳定减半。低风险知识问句只读路由实测14,001 tokens、5.9 s一句正确解释。省略有效短期记忆的错误尝试已回滚，保留该上下文。新增 fast-reply 74项通过，完整门禁233通过/0失败/3跳过；详情与原始样本见 [归档报告](Newmark2DSH/archive/20261215-175345-newmate-first-response/report.md)。
+
+2026-12-15 · Newmark2DSH 的 NewMate 全树标签目录、独立 RAG 和隐式会话寻址详见 [插件结构](Newmark2DSH/OVERVIEW.md) 与 [实测](Newmark2DSH/archive/20261215-1853-persona/report.md)。
+
+2026-12-15 · [NewMate 连续对话调度和请求复用验证](Newmark2DSH/archive/20261215-1908-normal/report.md)。
+
+2026-12-15 · [NewMate 后台压缩、跨轮接续和记忆召回验证](Newmark2DSH/archive/20261215-1914-sweep/report.md)。
+
+
+## 2026-12-15 · DSH→NewMate 来源 id 回读实测
+
+本 DSH 对话真实调用一次 `newmate_chat`（`mode:start`），请 NewMate 定位本轮来源。NewMate 回答渠道标识 `dsh_conversation`、来源寻址 `sessionId` 为 `session-1118dd44-0c8f-481a-9d45-fd362790bf60`。该值与本 DSH 会话环境 `DSH_SESSION_ID`、任务 `origin`/`sourceMeta.sessionId` 及持久状态一致。`newmate_chat` 返回的 `id` 是 NewMate 任务 id（`3dbf26ee-e6ab-40a1-99f2-4d985a354100`，与本轮 assistant message id 同值），`inputId` 是本轮 user message id（`a80adbb0-2464-46dd-a8e9-0d294bbdb9b8`）；二者都不等于来源会话 id。因此“对话 id”若指返回的 `id`，它标识 NewMate 任务/本轮回复，不是 DSH 来源对话；发起来源看 `origin`/`sourceMeta.sessionId`。未修改产品代码。证据与时间戳见 [本地归档](archive/20261215-200227-newmate-origin-id/report.md)。
+
+
+## 2026-12-16 · NewMate 双层桌面执行实验
+
+Newmark2DSH/packages/newmark-core/components 下的 newmate、agent-api 和 computeruse 共用受控执行路径，脚本和实测分别位于 scripts 与 archive。 [组件说明](Newmark2DSH/OVERVIEW.md) · [实测记录](Newmark2DSH/archive/20261216-0004-reflex/report.md)
+
+
+## 2026-12-16 · NewMate 预期驱动执行
+
+Newmark2DSH 增加 cu-plan.js、两项验证脚本及预热后的物流练习记录。详见[组件索引](Newmark2DSH/OVERVIEW.md)。 [复杂任务与激活测试](Newmark2DSH/archive/20261216-plan-cu/report.md)
+
+## 2026-12-16 · CU 范围授权与 Off
+
+Newmark2DSH/packages/newmark-core 的 client.js 与 index.js 负责准用模型配置及确认，lib/cu-selection.js 校验快速模型，components/agent-api/component.js 为手动任务绑定路由，components/newmate/lib/cu-plan.js 负责范围及异步审核。详细文件分工见 [Newmark2DSH/OVERVIEW.md](Newmark2DSH/OVERVIEW.md)，本次记录见 [archive](archive/20261216-0033-newmate-plan.md)。
+
+
+## 2026-12-16 · 随机突发反应测试
+
+本轮测试位于 Newmark2DSH/archive/20261216-0939-fast/。Probe.cs 与 bench.mjs 运行物流任务，hook.mjs 是隔离 DSH 入口，check.mjs、latency.mjs 校验事件并生成时间表。Burst.cs 负责随机指令、重排按钮和计时，burst.mjs 负责主脑预授权、模型识别与点击回执，match.mjs 是仅限该窗口的本地字形匹配对照，check-burst.mjs 汇总 burst.jsonl、*.show* 与 *.events。
+同目录 pixels.mjs 做同帧分辨率重放，check-pixels.mjs 校验 pixels.jsonl 内的配对、档位与时间，输出 pixels.md。
+
+
+## 2026-12-16 · 每 100 毫秒并行反射测试
+
+Newmark2DSH/archive/20261216-0954-pipeline/ 包含 Burst.cs 随机窗口、InitialBurst.cs 早期窗口、hook.mjs 隔离入口、initial.mjs 首版、separate.mjs 和 separate-list.mjs 分步版、bench.mjs 与 checklist.mjs 联合确认版、test.mjs 状态机测试、check.mjs 事件校验、results.json 统计及 report.md。日志按实验编号保存，events 为窗口独立点击，show 为突发时刻。
+短间隔对照另存 close.mjs 与 CloseBurst.cs。
+
+
+## 2026-12-16 CU 分层实机复核
+
+Newmark2DSH/packages/newmark-core/components/computeruse/lib/ 中 cu-reflex-tool.js 编排授权、双帧回执、时效和执行，cu-local-locator.js 评估定位规则，NmLocalLocator.cs 负责 DPI 感知采集、UIA、图像和 OCR。核心 lib/cu-transport.js 被动记录 DSH 调用。NewMate 自有 cu-reflex.js、cu-plan.js 仍为独立入口。archive/20261216-1359-cu 的 REPORT.md 给出测试文件树、运行编号、未合并状态和限制。
+
+
+## 2026-12-16 图标识别与连接诊断
+
+核心包 components/computeruse/lib/cu-icon-cache.js 负责图标指纹、唯一匹配和过期，cu-reflex-tool.js 管理写入和跨端坐标，NmLocalLocator.cs 检查非空帧，lib/cu-transport.js 关联代理隧道与请求阶段。scripts/verify-cu-icon-cache.mjs 和 verify-cu-icon-linux.mjs 分别验证缓存契约和 X11 实窗，scripts/lib/linux-icon-fixture.py 绘制换位目标。归档 20261216-1432-cu 含测量口径与失败样本。
+
+## CU 纯云响应目标
+
+2026-12-16 · Newmark2DSH/scripts/check-cu-cloud-latency.mjs 逐项核对图形任务的应用事件和 1200 ms 上限。verify-cu-cloud-latency.mjs 验证边界、缺失、误点、危险场景和纯云模式。旧样本复核未通过，详见 Newmark2DSH/archive/20261216-1933-cloud/。
+
+## 2026-12-16 NewMate 2048 排查与工作区修复
+
+- 现象是模型在 `computer_use_fast` 真实点击重开新局后转向 Python/PowerShell 自建读盘与外挂，最终 600 秒任务超时；不是已测到的键盘底层挂死。
+- 工作区修改 `Newmark2DSH/packages/newmark-core/components/computeruse/lib/fast-cu.js`（键控 schema/别名/简写、自动 BEFORE/AFTER 回传）、`components/newmate/lib/persona.js`（直控与禁程序替代）、`scripts/verify-computeruse-fast.mjs` 23→28；新增 `scripts/verify-newmate-cu-game-guidance.mjs` 8 PASS。
+- 未重打包、未安装到运行中的 DSH、未重启 NewMate；未做修复后的真实模型长局验证。运行中旧包与新工作区差异、证据、门禁和既存欠账见 `Newmark2DSH/archive/20261216-2245-newmate-2048/report.md`。
+
+## 2026-12-16 真实 Edge 2048 实测与方向键原生修复
+
+- 直接发信 NewMate 实测：运行中旧包 fast CU real 左/右键点击、查找框文本输入、ctrl+f/l/a、缩放组合生效；四个方向键仅回执 dispatched，盘面完全不动。
+- 工作区修 `win32.js`（扩展虚拟键带 `KEYEVENTF_EXTENDEDKEY` 走原生投递，修 `dummy_key="none"`/`windows_key=$false` 收据）与 `fast-cu.js`（关闭自身弹窗后保留成功回执/自动图）。工作区独立实机探针在同一真实 Edge 复测四方向均移动盘面，分数 4→8→16。
+- 门禁 fast 29、guidance 9、win32 25/25、screen-context 30、core activation 57/57。未重装/重启，运行中仍是旧包；完整记录与证据见 `Newmark2DSH/archive/20261216-2256-newmate-live-fastcu/report.md`。
+
+## 2026-12-16 · 本机安装新包并托管重启
+
+- 打包 `newmark2dsh-0.3.120-cu-516E2B652A.tgz`，经 `plugin_manager install_bundle` 安装到本地 desktop profile；需先修复共享 `pnpm-workspace.yaml` scoped 条目引号。安装后磁盘/安装包/工作区三哈希一致。
+- `heartbeat_restart({force:true})` 托管重启成功，新宿主/新桌宠运行且工具声明已是新文案。安装后的 NewMate 短回归因 real `windows` 未列出 Edge（仅 NewMate/PowerPoint）而阻塞、未发键；待 Edge 可枚举后再跑桌宠端到端。详见 `Newmark2DSH/archive/20261216-2327-local-install/report.md`。
+
+## 2026-12-16 · NewMate 跨轮 agent-loop 连续上下文
+
+- 新增 `Newmark2DSH/packages/newmark-core/components/newmate/lib/loop-context.js`，在 `component.js` 采集、落盘、注入每轮自有 agent-loop；修掉“只能看到用户发信/最终答复、失败与中断轮只剩 user 消息”的断层。
+- 历史只注入当前 epoch 的 `role:"assistant",kind:"agent-loop"` 记录，公开时间线不变；刷新扫掠同步摘要动作。新增门禁 32 PASS，其余 NewMate 回归见组件概览与 `Newmark2DSH/archive/20261216-2350-agentloop-context/report.md`。
+- 已本地安装 `newmark2dsh-0.3.120-loopctx-308416A68D.tgz` 并托管重启。运行态回归：第一轮公开答复仅 `REG_OK` 但落盘含 `computer_use_fast windows` 的 trace；第二轮禁用工具仍准确回答该工具名、参数与 `status:"listed"`。归档附加 `evidence/live-regression-summary.json` 等。
+
+## 2026-12-17 · 真实桌面单应用非占用 use 与 pixel 标架网
+
+- `computer_use_fast` 的 real 模式新增 `op:"use"` / `occupancy:"app"`：单窗口 posted messages，不激活前台、不动实体键鼠/光标、不需要且不阻塞真实租约；`occupancy:"desktop"` 保留原全桌面物理路径，可逐次切换。
+- 新增 `pixel-grid.js`：observe/use 截图默认裁到 `image_client_rect` 并叠加带 X/Y 像素标签的标架网，返回 `pixel_grid`；`grid:false` 取原图；Win32 像素坐标按标注图宽高转归一化分数保障高 DPI 准确落地。
+- 新门禁 50 PASS，真实 witness 后台收到 posted 文本、网格坐标命中蓝圆（442,138），前台/光标不变；真实租约持有期间后台 use 仍可点击。最终安装重启后独立零上下文 `agent_api_send` 仅持 `computer_use_fast`：5轮4调用，自主读标架图并点击(443,318)命中 canvas_click(443,138)，前台保持原窗，证据 `evidence/zero-context-agent-result.json`。详见 `Newmark2DSH/archive/20261217-0008-app-use-pixel-grid/report.md`。
+
+### 2026-12-17 追加 · NewMate 页面语音结算限定在语音开启时
+
+- 页面麦克风在陪伴桌宠运行时由原生 pet 分段转写：服务端现仅在 `active===true` 或 `transcribing` 收尾时接受 voice-source draft/overlay，idle/error 后迟到尾包不再改变共享草稿；停止 pet-native 时保持 transcribing 直到最终尾包/idle ack。
+- 页面轮询先应用 voice 状态再判草稿；fallback 录音器发送/落地前复查窗口；React textarea 增加 IME compositionstart/end 所有权，合成中不上报半成品、不接受外部 setText，仅在语音仍开启时于合成结束应用 pending 转写。
+- 新门禁 `verify-newmate-voice-input-gate.mjs` 40 PASS；原 STT20、chat20、interim30、unified-loop38、activation57 全过。最终包含两部分的安装包 `newmark2dsh-0.3.120-appgridvoice-4E8423B3AF.tgz` 已安装重启。

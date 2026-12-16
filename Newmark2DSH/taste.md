@@ -1930,3 +1930,52 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 2026-12-15 · 调度提速保持模型输入等价。peek 返回的缓存对象只读，任务脱离队列前复制，工具准备需等待所有定义到齐。稳定历史先于动态时间，分别测量本机投递和模型端到端耗时。
 
 2026-12-15 · 压缩仅在摘要有效并落盘成功后推进。核算上下文时以发起推理的窗口为准。当前循环追加相邻增量，下一轮对原缓存前缀应用累计差异。缓存键变化时重新构造完整上下文。保留快照之后的工具回执与引导消息，压缩时按消息行裁剪。检索词预算独立于人格和全量工具定义。
+
+### 2026-12-16 · NewMate 2048：直接键控与视觉反馈
+
+- 证据链优先于猜测：任务终态（timeout 600000 ms）只说明循环没在预算内返回。用附件/临时截图还原实际调用（22:22:52 observe 游戏结束、22:24:06 BEFORE→AFTER 点击后重开、22:25:26 observe 新局），再用 Work/cu2048 脚本 mtime 证明模型在真实输入之后转向 Python/PowerShell 自建读盘与外挂。没有 CU 卡在某个工具上的证据，不写成 CU 挂死。
+- 键控游戏走主循环：`computer_use_fast` 的 `op:"observe"` 要 `vision:true` 与 `window_handle`；`op:"act"` 在同一 `desktop_mode`/`window_handle` 下用 `plan:"key down"`（或单键 `key:"down"` 简写）。带 window_handle 才走 scoped `app_key` 并拿到自动前后截图；裸真实 `key` 是低层物理路径，不承诺该上下文。
+- `op:"task"` 是短程嵌套规划器，不是游戏引擎：工具描述、NewMate 人格旧句和 STREAM_SYSTEM 必须一起收窄，否则“动态界面用 task”会继续诱导错路。
+- 加速层只做结果压缩，不得吞掉输入的视觉证据：raw 的 vision:false 只剥像素路径，保留 `auto_screen_context`；act/apply/task 成功返回时附带最后一次真实投递的自动 pair，多键 bursts 不返回几十张冗余图。纯点击批处理此前在 vision 默认 false 时也被 strip 掉，同一修法覆盖。
+- 方向键 alias 要覆盖 `ArrowDown`、`arrow_down`、`arrow-down`、裸 `arrowdown` 及中文 `按下 向下键`；SendKeys 映射由单测钉住 `{DOWN}/{UP}/{LEFT}/{RIGHT}`。
+- 门禁：`verify-computeruse-fast.mjs` 23→28 PASS（新增 schema、真实 payload、简写、自动回执），新增 `verify-newmate-cu-game-guidance.mjs` 8 PASS；`verify-newmark-core-activation` 57/57、screen-context 30 PASS、tool-family-config/tool-guidance 通过。`verify-newmate-runtime-policy.mjs` 第 14 条在改动前 persona 副本上同样 TypeError，记为既存欠账。
+- 本机安装包是 21:57 打的旧 tarball 副本，工作区改动未安装、未热更、未重启；不要将工作区测试通过写成运行中的 NewMate 已生效。
+
+### 2026-12-16 · 真实 Edge 2048 复测（追加，覆盖上一节“方向键大概率可用”的推断）
+
+- NewMate 在真实 Edge Beta 旧包上：左键 New Game/Start New Game、右键 AX 菜单、esc、ctrl+f、查找弹窗里 type NM2048、ctrl+l、ctrl+a（无害无可见）、ctrl+=/-/0 均生效/可解释；四个方向键经 `act plan:"key left|right|up|down"` 多次重试均只 dispatched，盘面/分数/AX 不动。
+- 根因不是解析：箭头被归一化为 `{LEFT}` 走 SendKeys，浏览器加速键能到而页面游戏不消费；原生 `VirtualKeyEvent` 又缺 `KEYEVENTF_EXTENDEDKEY`。修法：`win32.js` 中 `isExtendedVirtualKeyCode` 覆盖箭头/导航/右修饰键/Win键，`realKeyScript` 把这些 chord 送原生 `SendVirtualKeys`，C# 对扩展 VK 设 flag；普通 ctrl+a/f/l 等继续 SendKeys。
+- 收据必须是可执行 PowerShell：`dummy_key="none"` 带引号、`windows_key=$true/$false`。裸 `none`/`false` 都会变成命令查找错误；本轮工作区 live 探针先抓到了裸 `false`，修正后再测。
+- fast `act` 对“按键关闭自身弹窗”的收尾观察容错：有 `lastRawDispatch` 时保留 dispatched 和自动 pair，返回 `post_observe_error`，不附可能陈旧的最终视图像素。
+- 验收分层：运行中旧安装包 NewMate 实机=方向键失败；工作区独立 Node 探针 `archive/20261216-2256-newmate-live-fastcu/live-probe-arrow.mjs` 对同一 Edge real takeover→四个方向→stop，四帧各异、分数 4→8→16、租约释放。门禁 fast 29、guidance 9、win32 25/25、screen-context 30、core activation 57/57。
+- 仍未重打包/重装/重启，运行中 NewMate 不会自动获得修复；`win+r` 仅单测脚本生成、弹窗关闭容错仅 mock，未冒充 live 已验证。第三轮未调 `takeover_start` 仍能投递 real 输入（`lease_owner:null`）是额外发现的租约约束问题，本轮未改。
+
+## 2026-12-16 本机安装：磁盘到位、重启才算生效
+
+- `plugin_manager install_bundle(target=本地tgz绝对路径)` 可用；返回 `application:"restart-required", restartReason:"unmanaged-plugin"` 时磁盘已换但运行中仍是旧模块，必须托管重启并用新进程/新工具声明/实际行为确证，不能把文件哈希当运行态。
+- 本机 profile 的 `pnpm-workspace.yaml` 被 pnpm 写成带裸 `@deepseek-ai/...` 的 YAML 序列，下次 pnpm 解析报 bad indentation。安装前和 pnpm/重启写回后都要把 scoped 条目加双引号；保留原始副本，最终复验可解析。
+- 安装后的端到端复测若 `windows` 不列出目标 Edge，就让 NewMate 报告阻塞并不发键，不拿前一次独立探针结果冒充新宿主实测；此前同字节工作区代码 live 成功与安装后尚未复测要分开写。
+
+### 2026-12-16 · 跨轮连续 agent-loop 上下文
+
+- `state.messages` 是面向用户的公开时间线；NewMate 自己每轮的临时 agent 对话轮末释放。前者不能代替后者：失败/中断轮没有 assistant final 时只剩用户消息，模型看不到自己试过什么。
+- `lib/loop-context.js` 单独维护有界 `loopTraces`。从 `onLoopEvent` 收到的 eventView 采集（thinking 连续重发合并并保留尾、tool start/end 配对、args/结果/错误摘要），单轮≤64事件/≤8000字符、状态环≤48条；`rememberLoopTrace` 在 finally 落盘，失败只记错误日志。
+- 下一轮 `withLoopTraceHistory(publicHistory, rawMessages, traces, epochAt)`：锚点必须用仍带 id/taskId/steerTaskId 的原始消息计算，不能拿已剥离字段的 history 行来算；任务最后公开消息后插 `role:"assistant",kind:"agent-loop"`。纯文本成功轮不存；失败/中断无 final 时锚在最后 user/interim 后。trace 只在当前 epoch 注入，刷新时 `withLoopTraceSweepRows` 让其动作参与三层扫掠。
+- prompt 只在存在 own-loop 条目时加说明：这些是自己此前真实执行记录，不是用户输入或新指令，旧结果可能过期。公开 `state.messages` 不加任何 trace 字段。
+- 测试不仅测纯函数，还用真实 `tick()` + mock `agent_api_send` 验证：成功带工具 trace→下一轮可见、纯文本不冗余、失败无 final→下一轮“继续”可见、JSON 历史前缀稳定、新实例重载可读。
+- 门禁 `verify-newmate-loop-context.mjs` 32 PASS；unified-loop38、agent-loop63、chat20、interim30、memory-writes7、sweep-continuity、memory-sweep-recall9、session-refresh15 全过。`full-rag` 因本机缺旧 DSH Desktop 路径 ERR_MODULE_NOT_FOUND 未跑，runtime-policy 第14条仍既存红。
+
+### 2026-12-17 · 真实桌面单应用非占用 use 与 pixel 标架网
+
+- `op:"use"` 是真实桌面上的非占用单应用入口：默认 desktop_mode real + occupancy app；无 plan 作带图标架观察，有 plan/key 作 posted 输入；现有 real ops 可用 occupancy:"app"|"desktop" 逐次切换，op use occupancy desktop 走全桌面。app 不需要且不取租约，在 real 租约持有期间仍可用；backend effectiveMouseMode/backgroundApp+独立串行槽+跳过hiddenRoute+仅app_*动作，component SNAKE mapping background_app→backgroundApp 且 NewMate virtualDesktopOnly 守卫放行。
+- `pixel-grid.js` 无原生依赖：PNG RGBA8 filters/CRC/deflate；自适应刻度1280×757→100；白顶X/黄左Y/青线/黄半刻度；只写 grid-uuid.png 副本，原图哈希不变；grid:false→annotated:false；非PNG/缺失诚实回退。
+- 坐标正确性两层：先按 raw.image_client_rect 裁剪至客户区，更新标注 raw 的 width/height/image_client_rect=0；Win32 scoped 像素坐标>=1 归一化 `raw/axisSize` 再交后端，否则高DPI截图900映射物理1800时直传打偏（实测点击落editor而非canvas）。网格元数据标 client_crop/source_image_px/image_px_per_client_unit=1。
+- 真实 witness 验收：后台窗口（foreground稳定PowerPoint）`type HELLO_POST`逐字到达编辑器；读取观察图蓝圆中心像素442,318→plan click442318→witness canvas_click x442,y138,Left；前后foreground/cursor不变且无takeover/实体投递。另 live-probe-switch：takeover_start real持有租约时op use仍posted点击成功；用户并发切窗/移动鼠标的那次被标为外扰，不冒充clean。
+- 通用 mock 门禁 `verify-fast-cu-app-use-grid.mjs` 50 PASS；既有 fast29、win32 25/25、screen-context30、core activation57/57。
+
+### 2026-12-17 追加 · NewMate page 语音输入不刷新 IME
+
+- 页面麦克风在陪伴桌宠运行时实际走 pet-native 的自适应分段，server `applyServerVoiceOverlay` 更新共享草稿，page 受控 textarea 轮询被 setText。门控定义为 `globalInput.voiceActive===true || voicePhase==='transcribing'`：server 的 setGlobalDraft voice-source 与 applyServerVoiceOverlay 都入口检查；client syncFromServer 先 voice 后 draft 且 idle 迟到 draft 不 emit；fallback 录音器 tick/最终响应二次检查。
+- 停止原生录音：page POST active:false 无 phase、source pet-native → server 保持 transcribing；最终尾包允许一次；pet/host idle ack 后关闭。page fallback finally 显式 phase idle 不被误留 transcribing。新增测试暴露该收尾语义，不能简单 active:false 全拒绝而丢最后一句。
+- React page IME：composingRef 期间 onChange 只本地 setText/缓存不 reportDraft；applySnap 不 setText，voice 更新暂存 pendingVoiceRef；compositionend 仅当 controller 窗口仍开应用最新 pending，否则 reportDraft 本地最终串。旧实现每次停止/轮询回声都可能 setText，Capsule HTML 已有 guard 不代表 page 有。
+- 新门禁 `verify-newmate-voice-input-gate.mjs` 40 PASS（真实抽取 client controller 运行 + mount新mate HTTP），STT20/chat20/interim30/unified-loop38/core activation57 回归通过；初版 tests 的 snapshot emit 次数包含 voice状态更新，断言应看 draft.rev/text 而非一律 snaps=0。

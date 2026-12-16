@@ -163,8 +163,8 @@ taps.length = 0;
     names.join(', '),
   );
   check(
-    'only the virtual desktop tool is public',
-    names.includes('computer_use') && !names.includes('screen_capture'),
+    'only the unified computer_use_fast desktop tool is public',
+    names.includes('computer_use_fast') && !names.includes('computer_use') && !names.includes('screen_capture'),
     names.join(', '),
   );
   check(
@@ -277,8 +277,8 @@ let controlRouteShape = null;
   const afterOff = [...tools.keys()].filter((n) => n.startsWith('memory_lab_')).length;
   check('turning MemoryLab off really unregisters its nine tools', afterOff === 0, `${afterOff} left`);
 
-  const others = [...tools.keys()].filter((n) => n === 'computer_use' || n === 'screen_capture').length;
-  check('turning MemoryLab off leaves ComputerUse alone', others === 1 && tools.has('computer_use'), `${others}`);
+  const others = [...tools.keys()].filter((n) => n === 'computer_use_fast' || n === 'computer_use' || n === 'screen_capture').length;
+  check('turning MemoryLab off leaves ComputerUse alone', others === 1 && tools.has('computer_use_fast'), `${others}`);
 
   const on = await callRoute(route, 'POST', { component: 'memoryLab', enabled: true });
   check('turning MemoryLab back on answers ok', on.json?.ok === true, JSON.stringify(on.json));
@@ -354,7 +354,7 @@ check(
   /* MEASURED 2026-10-28: 13 routes on win32 (12 before this round; 0.3.62 added
    * /newmark-newmate/upload). The literal said 11, i.e. it was already one behind the tree. Each
    * path is counted separately below, so the total is a summary and not the only guard. */
-  composedRoutes.length === (process.platform === 'win32' ? 13 : 11) && countOf(composedRoutes, '/newmark-newmate/upload') === 1 && countOf(composedRoutes, '/newmark-newmate') === 1 && countOf(composedRoutes,'/newmark-newmate/mcp')===1 && countOf(composedRoutes,'/newmark-memorylab/short-memory')===1 &&
+  composedRoutes.length === (process.platform === 'win32' ? 16 : 14) && countOf(composedRoutes, '/newmark-newmate/stt/status') === 1 && countOf(composedRoutes, '/newmark-newmate/stt/prepare') === 1 && countOf(composedRoutes, '/newmark-newmate/stt/transcribe') === 1 && countOf(composedRoutes, '/newmark-newmate/upload') === 1 && countOf(composedRoutes, '/newmark-newmate') === 1 && countOf(composedRoutes,'/newmark-newmate/mcp')===1 && countOf(composedRoutes,'/newmark-memorylab/short-memory')===1 &&
     countOf(composedRoutes, '/newmark-core/update') === 1 &&
     countOf(composedRoutes, '/newmark-computeruse/menu-theme') === (process.platform === 'win32' ? 1 : 0) &&
     countOf(composedRoutes, '/newmark-computeruse/menu-client.js') === (process.platform === 'win32' ? 1 : 0) &&

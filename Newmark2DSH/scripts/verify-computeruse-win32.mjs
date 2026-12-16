@@ -1103,7 +1103,18 @@ try {
      * has focus - the failure mode this whole change exists to remove. Requiring the virtual
      * delivery is what makes the fallback impossible rather than merely unlikely. */
     assert.equal((chordBuilt.script.match(/SendVirtualKeys\(/g) || []).length, 1, 'a Windows chord must have exactly one virtual-key delivery call');
-    assert.ok(chordBuilt.script.includes('dummy_key=none'), 'a chord must report that no dummy key was used');
+    assert.ok(chordBuilt.script.includes('dummy_key="none"'), 'a chord must report that no dummy key was used as a quoted PS string, not a bare command');
+    assert.ok(!/dummy_key=none[;\s]/.test(chordBuilt.script), 'bare dummy_key=none made PowerShell look for a command named none on win+r');
+    for (const arrow of ['left', 'right', 'up', 'down']) {
+      const director = mod.previewKeyScript(arrow);
+      assert.ok(!director.error && director.script.includes('[NewmarkCuNative]::SendVirtualKeys([uint16[]]@([uint16]' + mod.keyNameToVirtualCode(arrow) + '))'), arrow + ' must use native virtual-key SendInput');
+      assert.ok(director.script.includes('key_delivery="virtual-keys-extended"') && director.script.includes('windows_key=$false'), arrow + ' must be labelled extended, not a Windows key');
+      assert.ok(director.script.includes('dummy_key="none"'), arrow + ' receipt must quote none');
+      assert.ok(!director.script.includes('[System.Windows.Forms.SendKeys]'), arrow + ' must not use the legacy SendKeys path that failed on Edge');
+    }
+    assert.ok(SOURCE.includes('const uint KEYEVENTF_EXTENDEDKEY = 0x0001;') && SOURCE.includes('IsExtendedVirtualKey(virtualKey) ? KEYEVENTF_EXTENDEDKEY'), 'native extended keys must carry KEYEVENTF_EXTENDEDKEY');
+    assert.ok(mod.previewKeyScript('ctrl+left').script.includes('[NewmarkCuNative]::SendVirtualKeys([uint16[]]@([uint16]17,[uint16]37))'), 'ctrl+left composes control plus extended left');
+    assert.ok(mod.previewKeyScript('ctrl+a').script.includes('[System.Windows.Forms.SendKeys]::SendWait(\'^a\')'), 'ordinary ctrl+a stays on the measured SendKeys path');
     assert.ok(chordBuilt.script.includes('stroke_events=4'), 'win+r is four key events: two down, two up');
     assert.ok(!chordBuilt.script.includes('[System.Windows.Forms.SendKeys]'), 'no Windows chord may be delivered through SendKeys');
 

@@ -1,5 +1,24 @@
 # Newmark Agent Project Taste
 
+## 2026-12-12 · DSH 执行主机与版本核验
+
+只给不依赖目标机器的操作声明 `host: 'independent'`，按工具逐个确认。桌面输入、文件发送、外部调用和重启保留本机限制。用原生注册表同时验证能执行与应拒绝的路径。记录安装器签名、独立 CLI 版本、默认 CLI 版本、插件磁盘版本与进程加载状态。隔离目录测试、跳过桌面输入和活体测试各自单列。
+
+
+## 2026-12-10 退路工具（newmate_shell）
+
+- 「退路」要两层钉住：目录层只在主路不可用时列出，调用层再判一次并回专门错误码；任一单层都能被热更或跨版本消息绕过。
+- 顺序退路在 spawn 失败时推进，覆盖开关只前置、不吃掉梯队；解释成功后的非零退出码是结果，不是换 shell 的理由。spawn 前先校验 cwd，否则缺目录会伪装成缺解释器。
+- 同一能力的第二实现要在描述、人格、UI 三处都说明「主路可用时用主路」，否则模型会用那个没有沙箱与审批的。造不出来的分支只写源码依据，不写成已验证。
+
+## 2026-12-10 缺一个工具，先查它的作用域能不能按名字执行（NewMate shell）
+
+- 用户的「我没有某个工具」要落成一条可量的判据：读该 run 的作用域 `getAll(scope)`，并确认那个作用域能按名字执行；PTC 根只认 `run_code`，具名工具在那层不存在——所以问题往往不是「工具没注册」，而是「借错了作用域」。
+- 修法是换一个能执行的**真 Agent** 作用域（policy/审批/沙箱都挂在 `execution.agent` 上），不是把名字塞进列表，也不是借一个不带门的裸 scope key。
+- 宿主组合层本身是 native 呈现，`detectPresentation(undefined) === 'native'`；判断「要不要宿主作用域」要看**有没有 conversation scope**，不能看呈现。
+- 借来的 Agent 有自己的 cwd；原对话工作区写进提示词并要求绝对路径/workdir，不假装两个目录是一个。
+- 拿不到的验证单独写一行：只有先例与清单支持、没有活体测量的，不写成「已验证」。与本轮无关的旧红门禁不要改一半，记成既存欠账。
+
 ## 2026-12-09 NewMate 小标题
 
 - 问候根据设备本地日期、时段和界面语言选择。同一日期和时段保持稳定。核对刷新后的窗口与实际安装文件，避免仅验证工作区源码。
@@ -2125,3 +2144,112 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 ## NewMate 静默协议
 
 模型静默使用显式的 `reply:false`。空流和冲突协议保留失败语义；任务完成、新消息和通信出口分别依据相应回执，重复待办静默完成后仍继续排期。
+
+## 2026-12-15 · CU 自动前后全屏与模型协作
+
+- 每次实际 app_* 投递必须自动、独立于指令地在前后各抓一次全屏图，随同一个工具结果并附点击时间戳与前后说明；observe_after 只能额外请求第三张窗口图。
+- 抓图失败、桌宠指示文件 EBUSY 都不能丢掉输入回执、重放输入或把投递说成失败；隐藏桌面只读自己的桌面并注明真实合成方法。
+- 模型—工具效率按真实窗口日志核对结果，分别数模型轮次、工具调用、错误和端到端墙钟；批量点击一次输入比逐次往返省轮，低思考档位未必差、默认高档位未必快，多模型样本逐项记录，不清空证据只看最好值。
+
+
+## 2026-12-15 · DSH→NewMate 对话与来源
+
+- 跨 Agent 工具说明先分清动作方向：异步对话（newmate_chat：发一次→轮询→转述）、单向通知（newmate_message：不产生回复）、排回原 DSH 对话的持久后续（newmate_task）、只读诊断（newmate_state），不要用模糊的 Ask/Send 让模型自行猜。
+- 来源 provenance 由宿主可信身份生成，不接受模型参数；persisted task、user message、模型提示、UI badge、合并/steer额外源、wake via 要同一契约，旧历史不追溯贴新标签。
+
+
+## 2026-12-15 · NewMate 首响应与轻量路由
+
+- 固定用户模型与配置，不拿换模型带来的延迟冒充工程优化；先读取供应商 usage/timing 再改请求，不把网络TTFT误诊为本地事件循环。
+- 首轮和后期响应成本分层治理：纯社交/低风险普通问答走默认拒绝的轻量工具白名单（社交零schema、普通只读），工作请求完整能力；近期对话按条数、总字符、单条字符有界并保留首尾与省略标记。不得用删减有效短期记忆换 token，效果退化即回滚。
+
+2026-12-15 · NewMate 的目录、主动检索、工具可见性和历史衔接应在模型请求边界分别验证。插件细则见 [Newmark2DSH/taste.md](Newmark2DSH/taste.md)。
+
+
+## 2026-12-15 · 来源 id 回读：区分 NewMate task id 与 DSH origin
+
+- `newmate_chat` 返回的 `id` 是 NewMate 任务 id（本轮 assistant message id 同值），`inputId`/`message.id` 是用户消息 id，`message.steerTaskId` 指回任务；它们都不是发起来源会话 id。来源渠道是 `source=dsh_conversation`，发起来源是 task 的 `origin` / `sourceMeta.sessionId`。
+- 核验「NewMate 能否定位来源」要三方对齐：模型回复、任务接口字段、宿主当前 `DSH_SESSION_ID`，并回读持久状态。模型自报与结构化字段一致才算核对通过；比较「对话 id」前先说清它指 NewMate task id 还是 DSH origin sessionId。
+
+
+## 2026-12-16 · NewMate 双层桌面执行实验
+
+双层桌面操作采用宿主生成的派发身份、同帧证据、有限授权与投递前撤销。响应提前量和任务总耗时分别核验。 [组件说明](Newmark2DSH/OVERVIEW.md) · [实测记录](Newmark2DSH/archive/20261216-0004-reflex/report.md)
+
+
+## 2026-12-16 · NewMate 预期驱动执行
+
+桌面执行按可观察的步骤预期判断进展。首步可提前识别，不可预先点击。冷、热与完整任务单列测量。 [复杂任务与激活测试](Newmark2DSH/archive/20261216-plan-cu/report.md)
+
+## 2026-12-16 · CU 范围授权与 Off
+
+当前产品模式以有时限的操作范围约束反射输入，步骤预测仅供实验。关闭思考必须由服务商明确支持，不把 Low 标作 Off。分开记录本地截图、流请求、首个事件、完整模型决定、末次输入和回复。
+
+
+## 2026-12-16 · 随机突发反应测试
+
+突发反应的计时从绘制完成到窗口收到按下事件，使用同一单调时钟。通知不得包含答案。正确和限时同时满足才计入达标。云端模型决定和本地视觉执行分组，不把执行后复核的速度算成模型推理速度。
+图片性能测试对同一画面交替输入尺寸，统计配对差值。流请求等待包含网络、转发和服务端排队，禁止直接等同于模型计算时间。
+
+
+## 2026-12-16 · 每 100 毫秒并行反射测试
+
+高频并发测试中，截图与剩余清单必须独立发送，只有确认完成才能移除一项。区分截图调度频率、真实流请求频率、有效点击延迟和全部请求结束时间。保留抢跑、过期和拒绝的样本。
+
+
+## 2026-12-16 CU 分层实机复核
+
+突发响应以练习程序单调时钟的出现到实际命中计时。分别保存原窗与字号校正版、纯云端与本地命中、冷启动与已授权响应，超时计失败。保持标准 DSH 请求语义，避免全局替换 fetch。过期结果不得重放，每次点击的真实前后帧须共享派发员和执行 ID。
+
+
+## 2026-12-16 图标识别与连接诊断
+
+图标缓存只存短期外观特征，禁止复用执行指令或旧坐标。客户端尺寸、范围、权限或唯一性不满足时回退。TTFT 必须说明起点，区分已有连接、TLS 会话恢复和全新连接，不把隧道等待归为模型计算。
+
+## CU 纯云响应目标
+
+2026-12-16 · CU 纯云发版以指令出现到目标应用收到正确按下的单次耗时为准。每次均须 ≤1200 ms，遗漏、错误、重复、过期输入均失败。不得以首字、均值、分位数或本地命中代替。
+
+## 2026-12-16 NewMate 玩 2048 的诊断教训
+
+- **先分清「工具卡死」与「模型改去写程序」**：用截图附件、临时截图时间戳、工作区脚本 mtime 与任务终态交叉核对。真实点击生效、脚本持续落盘而 CU 无新调用时，不是键鼠底层卡住，而是模型策略漂移。
+- **schema 要让正确动作一眼可写**：只声明 `key:{type:"string"}` 而主路径要求 `act.plan`，会诱导 `{op:"act", key:"down"}` 返回错误且零投递；描述里写清 `observe(vision:true,window_handle) → act(plan:"key down",同一 window_handle)`，并在执行层接受无害的单键简写。
+- **自动前后截图必须穿过加速层**：fast act/apply/raw 不得在压缩返回时丢掉后端已生成的 `auto_screen_context`；至少回传最后一次真实投递的 BEFORE/AFTER，否则模型看不到按键结果，自然转向外部截图脚本。
+- **内部 planner 只做短流程**：`op:"task"` 的工具描述、NewMate 人格与内部 STREAM_SYSTEM 三处都收窄为短表单/对话框；游戏等需持续看图决策的任务由主循环掌握。
+- **只改工作区，不碰运行配置**：本轮修复未重打包、未改写 `~/.dsh/profiles/desktop`、未向用户桌面发送按键；未做修复后的真实模型长局验证，不能声称 2048 可通关。已存在且在改动前就红的门禁单列欠账。
+
+## 2026-12-16 真实 Edge 2048 复测：回执成功不等于页面消费
+
+- **必须用目标应用的可见状态验收输入**：旧包 fast CU real 的 `key left/right/up/down` 都回执 `ok:true,status:"dispatched"`，Edge 2048 盘面/分数却完全不变；同一路径的 ctrl+f/l/+= 能触发浏览器功能。浏览器 UI 响应不能外推为网页游戏收到该键。
+- **方向键等扩展键不能只靠 SendKeys 或未标扩展的原生事件**：工作区把扩展虚拟键路由到原生虚拟键投递，并设置 `KEYEVENTF_EXTENDEDKEY`；实机同窗复测四方向使盘面逐帧变化且分数 4→8→16。只用“预览脚本包含 {LEFT}”当通过，会漏掉真实消费失败。
+- **PowerShell 收据里的字面量要可执行级验证**：`dummy_key=none`、`windows_key=false` 会被当命令名报“term not recognized”。用 `dummy_key="none"`、`$true/$false`；旧测试居然断言包含裸 `dummy_key=none`，是陈旧负资产。
+- **输入关闭自身目标后的观察失败不能反杀成功回执**：Esc 关查找弹窗已生效，但再截已关闭弹窗报 flat colour；保留下发成功、自动前后图和 `post_observe_error`，不伪报输入失败或附旧图。
+- **实机结果可以推翻上一轮推断，必须追加更正**：上一轮“方向键大概率可用”被真实 Edge 实测推翻；归档不改旧文，另起追记并明确运行中旧包未更新。
+
+## 2026-12-16 本机安装与重启生效
+
+- 打包 `npm pack` 后要解包逐文件比工作区与安装目录 SHA256；安装器 `restart-required / unmanaged-plugin` 不等于已生效，托管重启成功并用新进程、新工具声明、必要时行为复测才是运行态证据。
+- 本机 profile 的共享 `pnpm-workspace.yaml` 会把 scoped 包名写成未加引号导致后续 pnpm 失败；每次 pnpm/重启重写后复核并引用化，留原始副本。
+- 安装后回归若 NewMate `windows` 看不到目标 Edge，应接受阻塞、不发误键；独立探针已验证的是同字节代码，不能冒充安装后桌宠端到端通过。
+
+## 2026-12-16 自己的 agent-loop 也必须成为下一轮的上下文
+
+- **公开时间线与自己的执行记录是两份数据。** `state.messages` 只服务用户可见的输入/中间/最终答复；agent_api_send 的临时对话在轮末释放。失败、中断或只做工具的回合没有最终答复时，若只从公开消息构历史，下一轮就真的只看到用户发信。必须另有持久、带界的 own-loop trace。
+- **持久化不污染 UI。** trace 存在独立 `loopTraces`，历史中作为 `role:"assistant",kind:"agent-loop"` 明确标注为自己此前记录而非用户/新系统指令；用 raw 消息的 taskId/steerTaskId/id 锚定在任务最后一条公开消息后，不修改旧公开消息，保持追加与前缀稳定。
+- **记录动作而不是倾倒原始转录。** 从已有有界 eventView 采集；连续 thinking 流式重发合并、保尾并标省略；工具 start/end 按 callId 配对；预算按整事件从旧丢并标 eventsOmitted；成功纯文本无工具不冗余存，失败/中断无最终答复仍存。仅注入当前 epoch，旧 trace 走扫掠摘要。
+- **测试 mock 必须对齐生产 view 形状。** onLoopEvent 收到的是 eventView：`tool/call_id/is_error/result/error`，不是原始 loop 的 `toolName/toolCallId/isError`；fake envelope 也须是 `{value:{ok:true,result:{structured}}}`。否则断言可能为错原因红/绿。
+- 旧轮次未持久化的工具过程无法事后重建，只修未来；不把新 trace 写成已恢复历史。 已本机安装重启并用真实运行态反证：首轮外显 REG_OK、内部调 windows 工具并落盘 trace；次轮 toolCalls=0 仍答出工具名/参数/返回状态，说明不是从公开答复或工具复读。
+
+## 2026-12-17 真实桌面非占用单应用与标架网
+
+- **把“占用”与“传输”拆开。** real 模式不等于必须抢前台/实体键鼠：`occupancy:"desktop"` 保留实体租约；`occupancy:"app"`/`op:"use"` 只对指定窗口 PostMessage，后端传 `mouse_mode:"virtual",background_app:true`，不取 real 租约、不碰隐藏路由、独立串行槽；回执顶层应说人话 desktop_mode real/occupancy app/delivery posted/mouse_mode real，同时保留 backend_mouse_mode virtual 供诊断。不给 app 租约操作，缺 handle 明确拒绝不回退前台。
+- **标架必须标“可点击坐标”，不是外框截图像素。** app_observe 返回的是含标题栏/边框的外窗图（900×640），后端 app_click 像素相对客户区；先按 `image_client_rect` 裁到客户区（884×601）再画网格并同步 view.width/image_client_rect。更关键：高 DPI 下真实屏幕物理窗口1800×1280而截图为900×640，后端 appScopedPoint 的相对比例按物理客户宽度放大；像素直传会打偏。Win32 scoped 输入一律把网格像素 `>=1` 除以标注客户图宽高变归一化分数（<1）再交后端，`axisSize` 必须是裁剪后视图尺寸。
+- **PNG 自解码要保留 packed 行。** 过滤重建缓存不能带 filter 字节；否则整图色移/斜纹。用真实截图渲染并目视核对，不只单测尺寸。
+- **零上下文靠 schema 里的可执行配方。** 正文明写两范围、可随时切换、后台列表用 `windows+occupancy:"app"`（含被遮挡/辅助窗，按标题或句柄选）、观察→读白X/黄Y/青线→click 像素→看 after-shot→全桌面 takeover/stop 再回 use；错误码要告诉下一步。
+- 验收分层：mock 50项验证路由/adapter/参数；真实 witness 验证 post 文本逐字到达、读网格坐标(442,318)命中 canvas_click(442,138)、前台与系统光标全程不变；再测 real 租约持有期间 app use 仍点击成功。并发用户切窗会改 baseline，需保留无外部干扰的 clean run 并如实记录。
+
+### 2026-12-17 追加 · 受控输入框与语音结算
+
+- 语音滚动结算/覆叠矫正只能作用于仍开启的语音会话：`active===true || phase==='transcribing'`。先应用 voice 状态再判同响应里的草稿，否则“停止+迟到尾包”会被旧状态放行。服务端是权威门控，client 是显示与 IME 保护，两层都要。
+- 停止原生 pet 录音时保留显式 transcribing 收尾窗口，允许最终尾包一次后再 idle；不要把 `active:false` 一律等价 idle 丢最后一句，也不要让 idle/error 后迟到 partial 继续改全局 rev（会触发无意义轮询回调）。普通 page/pet 草稿同步与 voice-source 草稿分开，别为修 bug 切断非语音粘贴/同步。
+- page 的 React 受控 textarea 必须自己持有 IME composition 状态：Capsule HTML 的 `composing` guard 不会自动保护 NewMate page。合成中不向服务器 reportDraft 半成品、不把轮询/语音快照 setText；pending 语音只在 compositionend 且语音窗口仍开时应用，否则以用户最终合成文本为准。

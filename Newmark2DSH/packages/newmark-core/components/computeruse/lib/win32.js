@@ -569,6 +569,13 @@ export function keyNameToVirtualCode(name) {
   return 0;
 }
 
+const EXTENDED_VIRTUAL_KEYS = new Set([0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x90, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C]);
+
+/** True for keys Windows reports with the E0 extended-key prefix (arrows and navigation keys). */
+export function isExtendedVirtualKeyCode(code) {
+  return EXTENDED_VIRTUAL_KEYS.has(Number(code));
+}
+
 /**
  * Resolve a key argument into the chord it names, or a refusal.
  *
@@ -678,6 +685,7 @@ public static class NewmarkCuNative
     public CuEventData U;
   }
   const uint EVENT_TYPE_KEYBOARD = 1;
+  const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
   const uint KEYEVENTF_KEYUP = 0x0002;
   const uint KEYEVENTF_UNICODE = 0x0004;
   /* The user32 export that delivers key events is spelled in three pieces on purpose: its
@@ -723,10 +731,21 @@ public static class NewmarkCuNative
     /* The scan code is derived from the virtual key rather than left at zero, so the event
        carries the same scan a real keyboard reports for that key. */
     record.U.ki.wScan = (ushort)(MapVirtualKeyW(virtualKey, 0) & 0xffu);
-    record.U.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : (uint)0;
+    /* Extended keys (arrows, Insert/Delete/Home/End/PageUp/PageDown, right-side modifiers,
+       Windows keys) carry an E0 scan prefix. Chromium/Edge ignores arrow events injected
+       without KEYEVENTF_EXTENDEDKEY: the call succeeds but the page never sees ArrowLeft/Right. */
+    record.U.ki.dwFlags = (keyUp ? KEYEVENTF_KEYUP : (uint)0)
+      | (IsExtendedVirtualKey(virtualKey) ? KEYEVENTF_EXTENDEDKEY : (uint)0);
     record.U.ki.time = 0;
     record.U.ki.dwExtraInfo = IntPtr.Zero;
     return record;
+  }
+
+  static bool IsExtendedVirtualKey(ushort virtualKey)
+  {
+    return (virtualKey >= 0x21 && virtualKey <= 0x28) || virtualKey == 0x2D || virtualKey == 0x2E
+      || virtualKey == 0x90 || virtualKey == 0xA3 || virtualKey == 0xA4 || virtualKey == 0xA5
+      || virtualKey == 0x5B || virtualKey == 0x5C;
   }
 
   /**
@@ -3240,6 +3259,10 @@ function realKeyScript(key, expect = {}) {
   const chord = resolveKeyChord(key);
   if (chord.error) return { error: chord.error };
   if (chord.windowsKey) return windowsKeyScript(key, chord, expect);
+  // SendKeys' journal/legacy path reaches browser accelerators (ctrl+f, ctrl+l, ctrl+=) but
+  // bare arrows failed live on Edge/2048: the receipt said dispatched and the board never moved.
+  // Deliver extended keys through the native SendKeyEvents helper with KEYEVENTF_EXTENDEDKEY.
+  if (chord.virtualKeys.some(isExtendedVirtualKeyCode)) return windowsKeyScript(key, chord, expect);
   const notation = normalizeSendKeysKey(key);
   if (!notation) return { error: `Unsupported key or key chord: ${key}` };
   return {
@@ -3275,6 +3298,7 @@ function windowsKeyScript(key, chord, expect = {}) {
   const names = chord.names.join('+');
   const windowsKeyCodes = chord.windowsKeys.length ? chord.windowsKeys.join(',') : '0';
   const held = chord.lonelyWindowsKey;
+  const extendedOnly = !chord.windowsKey;
   const eventCount = chord.virtualKeys.length * 2 + (held ? 2 : 0);
   const receipt = [
     `settle_ms=${FOCUS_SETTLE_MS};`,
@@ -3301,13 +3325,13 @@ function windowsKeyScript(key, chord, expect = {}) {
      * without the caller asking - "win+r" is delivered and says so.
      */
     `windows_key_effect=${held ? '$(if ($changed -or $backgroundChanged) { "foreground-or-window-changed" } else { "not-observed" })' : '"not-measured"'};`,
-    `key_delivery=${held ? '"virtual-keys-held-across-a-stroke"' : '"virtual-keys"'};`,
+    `key_delivery=${held ? '"virtual-keys-held-across-a-stroke"' : extendedOnly ? '"virtual-keys-extended"' : '"virtual-keys"'};`,
     `key=${psQuote(key)};`,
     `resolved_virtual_keys=@(${chord.virtualKeys.join(',')});`,
     `resolved_key_names=${psQuote(names)};`,
-    'windows_key=$true;',
+    `windows_key=${chord.windowsKey ? '$true' : '$false'};`,
     `windows_key_codes=@(${windowsKeyCodes});`,
-    `dummy_key=${held ? `0x${VK_DUMMY.toString(16).toUpperCase()}` : 'none'};`,
+    `dummy_key=${held ? `0x${VK_DUMMY.toString(16).toUpperCase()}` : '"none"'};`,
     `stroke_events=${eventCount};`,
   ].join(' ');
   /**
@@ -3871,7 +3895,7 @@ function hiddenDesktopName() {
 }
 
 // The resident server accepts one connection at a time. Serialize per route, not
-// globally. Reads and inputs use the Node pipe endpoint. Lifecycle calls keep the lane.
+// globally. Reads and key events use the Node pipe endpoint. Lifecycle calls keep the lane.
 function hiddenAgentAnswer(route, op, fields = {}, options = {}) {
   const previous = route.pending || Promise.resolve();
   const task = previous.then(() => sendHiddenRequest(route, op, fields, options));
@@ -4081,7 +4105,7 @@ function hiddenPosted(posted) {
 
 /**
  * Internal whole-screen read on the caller's own hidden desktop. Used only for the automatic
- * BEFORE/AFTER context of a delivered virtual app_* input; it is not a model-visible action and
+ * BEFORE/AFTER context of a delivered virtual app_* action; it is not a model-visible action and
  * never falls back to the interactive screen. A missing hidden route is refused.
  */
 export async function captureHiddenFullScreen(options = {}) {
@@ -4282,7 +4306,7 @@ async function hiddenAppObserveAction(action, options, mode, header, route) {
     agent_reported_sha256: String(shot.value.sha256 || ''),
     agent_reported_bytes: Number(shot.value.bytes) || 0,
   };
-  // Hidden input resolves its own HWND. Never replace the real sequence's scene.
+  // Hidden keystrokes resolve their own HWND. Never replace the real sequence's scene.
   return {
     ...hiddenHeader(route, header, { queued: false, action_completed: false }),
     ok: true,
@@ -4988,7 +5012,7 @@ function hiddenRouteReport(route) {
       : 'no-job',
     opened_at: route.openedAt,
     requests_served: route.requests,
-    transport: 'json-lines over the agent named pipe, direct reads and input, Windows lane for lifecycle',
+    transport: 'json-lines over the agent named pipe, direct reads and keystrokes, Windows lane for lifecycle',
     token_reported: false,
   };
 }
@@ -5602,6 +5626,12 @@ async function takeoverStop(options) {
 
 /** The effective mode of one action. Only takeover_start can change the session mode. */
 function effectiveMouseMode(options) {
+  // Non-occupying single-app use runs on the real desktop (visible windows) but delivers only
+  // posted window messages. It never acquires or consumes a physical/virtual takeover lease, so
+  // it stays available while a full-desktop real lease is active and never steals foreground.
+  if (options.backgroundApp === true) {
+    return { mode: 'virtual', lease_owner: null, lease_held: false, requested: 'virtual', requested_ignored: false, background_app: true };
+  }
   const requested = options.mouseMode === 'virtual' ? 'virtual' : (options.mouseMode === 'real' ? 'real' : undefined);
   const active = activeLease(options);
   if (active) {
@@ -5630,7 +5660,14 @@ export async function runComputerUse(options = {}) {
   try {
     const readonly = ['mode_report','wait','observe','app_observe','app_list','capture_screen','wait_for'];
     const protectedAction = !readonly.includes(action);
-    if(protectedAction) {
+    const backgroundApp = options.backgroundApp === true;
+    if (protectedAction && backgroundApp) {
+      // Posted app messages are serialized only against each other. They never take the real
+      // desktop lock, so switching between full-desktop physical use and background app use is
+      // immediate and never blocked by the other route being occupied.
+      if (modeOperations.has('background_app')) return stringifyResult(failure(action,'app_use_busy','Another background app operation is already in flight.',{mouse_mode:'virtual',occupancy:'app',fallback_to_real_delivery:false}));
+      operationMode='background_app'; modeOperations.set('background_app', String(options.ownerId || 'direct'));
+    } else if(protectedAction) {
       if(!transferring&&(options.windowHandle||options.window_handle)){
         const mapping=findDesktopTransfer({windowHandle:options.windowHandle||options.window_handle});
         if(mapping&&handleToInt(options.windowHandle||options.window_handle)===handleToInt(mapping.config.sourceHandle))return stringifyResult(failure(action,'window_is_mapped','Use the presentation handle to avoid controlling the same application through two desktop modes.',{transfer:transferReport(mapping)}));
@@ -5703,6 +5740,9 @@ async function dispatchComputerUse(action, options) {
   if (!ALL_ACTIONS.includes(action) && !INTERNAL_ACTIONS.includes(action)) {
     return failure(action, 'unknown_action', `Unknown computer_use action: ${action}.`, { supported_actions: [...ALL_ACTIONS] });
   }
+  if (options.backgroundApp === true && !/^app_/.test(action)) {
+    return failure(action, 'background_app_action_unsupported', 'Non-occupying app use accepts only app-scoped actions (app_observe/app_list/app_click/app_scroll/app_type/app_key/app_activate).', { occupancy: 'app', action_applied: false, fallback_to_real_delivery: false });
+  }
 
   const mode = effectiveMouseMode(options);
   const header = {
@@ -5711,6 +5751,7 @@ async function dispatchComputerUse(action, options) {
     mouse_mode_override_ignored: mode.requested_ignored,
     lease_owner: mode.lease_owner,
     lane_routing: actionLanes(action),
+    ...(options.backgroundApp === true ? { occupancy: 'app', background_app: true, foreground_activated: false, physical_delivery_used: false, system_cursor_moved: false } : {}),
   };
 
   /**
@@ -5724,8 +5765,8 @@ async function dispatchComputerUse(action, options) {
    * hidden desktop. Actions the route does not carry (`observe`, `capture_screen`, `sequence`)
    * fall through to the refusals they already had.
    */
-  const hiddenRoute = hiddenRouteActive(options);
-  if (options.virtualDesktopOnly && !hiddenRoute) {
+  const hiddenRoute = options.backgroundApp === true ? null : hiddenRouteActive(options);
+  if (options.virtualDesktopOnly && !hiddenRoute && options.backgroundApp !== true) {
     return failure(action, 'virtual_desktop_required', 'This session must own a running hidden desktop.', {
       action_applied: false, fallback_to_real_delivery: false,
     });
@@ -5734,7 +5775,7 @@ async function dispatchComputerUse(action, options) {
     const routed = await hiddenDesktopAction(action, options, mode, header, hiddenRoute);
     if (routed) return routed;
   }
-  if (options.virtualDesktopOnly) {
+  if (options.virtualDesktopOnly && options.backgroundApp !== true) {
     return failure(action, 'unsupported_virtual_desktop_action', 'The hidden desktop does not support this action.', {
       action_applied: false, fallback_to_real_delivery: false,
     });
@@ -6548,7 +6589,7 @@ function modeReport(action, options) {
       refused_by_name: ['sweep (sweep_unsupported_on_hidden_desktop: the system keeps no pointer on a hidden desktop, so relative motion has nowhere to land; measured 0 raw packets from a 300 px injection)'],
       starts_a_process_when_asked: true,
       started_at_module_load: false,
-      transport: 'json lines over the resident agent\'s own named pipe, direct reads and input, Windows lane for lifecycle',
+      transport: 'json lines over the resident agent\'s own named pipe, direct reads and keystrokes, Windows lane for lifecycle',
       reach: 'the agent lives on the hidden desktop and acts only on that desktop by posting window messages: no cross-desktop call is made by this module and this desktop is never acted on. Relative pointer motion is never routed there by the system, so sweep is refused by name',
       ownership: 'the agent creates a job with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and assigns itself, so every process it launches is a member by inheritance',
       teardown: 'takeover_stop exits the agent, measures that the agent and every hosted pid are gone, and asks whether the desktop is still openable',

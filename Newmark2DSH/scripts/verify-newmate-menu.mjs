@@ -61,15 +61,15 @@ console.log('PASS theme validator guards');
 
 // Verify Host JS pipeline delivers pet-inputs.json into NewMate chat with chat_input source + deduplication
 const nmIndexSource = fs.readFileSync(path.join(pkg, 'components/newmate/index.js'), 'utf8');
-assert.ok(nmIndexSource.includes("companionPetEvents().inputs") && nmIndexSource.includes("via: 'desktop_pet'"), 'newmate index polls companionPetEvents().inputs with desktop_pet metadata');
+assert.ok(nmIndexSource.includes("companionPetEvents()") && nmIndexSource.includes(".inputs") && nmIndexSource.includes("via: 'desktop_pet'"), 'newmate index polls companionPetEvents().inputs with desktop_pet metadata');
 
 const dpSource = fs.readFileSync(path.join(lib, 'desktop-pet.js'), 'utf8');
-assert.ok(dpSource.includes("right_click:'capsule-input'") && dpSource.includes("'pet-inputs.json'"), 'desktop-pet.js contract and session cleanup cover pet-inputs.json');
+assert.ok(dpSource.includes("right_click:'capsule-input'") && dpSource.includes("'pet-inputs.json'") && dpSource.includes("'pet-voice-req.json'") && dpSource.includes("'pet-voice-res.json'"), 'desktop-pet.js contract and session cleanup cover pet-inputs.json and pet-voice-*');
 
-// Also verify desktop-menu.html is buttonless, has no enter hint badge, and implements Enter / Shift+Enter / IME / Escape
+// Also verify desktop-menu.html carries the voice button, has no enter hint badge, and implements Enter / Shift+Enter / IME / Escape / voice-toggle
 const htmlSource = fs.readFileSync(path.join(lib, 'desktop-menu.html'), 'utf8');
-assert.ok(!/<button\b/i.test(htmlSource), 'capsule HTML must contain zero buttons');
+assert.ok(htmlSource.includes('id="capsule-voice"') && htmlSource.includes("kind: 'voice-toggle'") && htmlSource.includes('newmateVoiceState') && htmlSource.includes('newmateVoiceResult'), 'capsule HTML must wire the voice input button');
 assert.ok(!htmlSource.includes('capsule-hint') && !htmlSource.includes('↵'), 'capsule HTML must remove enter hint badge');
 assert.ok(htmlSource.includes('capsule-dot') && htmlSource.includes('capsule-input') && htmlSource.includes('placeholder='));
 assert.ok(htmlSource.includes('event.shiftKey') && htmlSource.includes('isComposing') && htmlSource.includes("kind: 'submit'") && htmlSource.includes("kind: 'close'"));
-console.log('PASS flat buttonless capsule HTML, contract, and host input bridge checks');
+console.log('PASS capsule HTML with voice button, contract, and host input bridge checks');

@@ -6,7 +6,8 @@ const { spawn, spawnSync } = require('node:child_process');
 const { waitForPromotedMainUi } = require('./cdp-main-ui-ready');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
-const exePath = path.join(repoRoot, 'release', 'win-unpacked', 'Newmark Agent.exe');
+const exePath = path.resolve(process.env.NEWMARK_GUI_NO_MODEL_EXE
+  || path.join(repoRoot, 'release', 'win-unpacked', 'Newmark Agent.exe'));
 
 function fail(message) {
   throw new Error(`[release-gui-no-model-smoke] ${message}`);

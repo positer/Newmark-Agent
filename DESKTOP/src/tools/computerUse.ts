@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import * as os from 'os';
 import { computerUsePowerShellLaneReady, prepareComputerUsePowerShellLane, runPersistentPowerShell, stopComputerUsePowerShellLane } from './computerUsePowerShellHost';
+import type { ComputerUseMouseMode } from '../core/computerUseSession';
 
 export interface ComputerUseSequenceStep {
   action: 'move' | 'click' | 'scroll' | 'wait' | 'app_activate';
@@ -19,8 +20,13 @@ export interface ComputerUseSequenceStep {
 
 export interface ComputerUseOptions {
   action: string;
+  mouseMode?: ComputerUseMouseMode;
   x?: number;
   y?: number;
+  startX?: number;
+  startY?: number;
+  endX?: number;
+  endY?: number;
   scrollX?: number;
   scrollY?: number;
   button?: string;
@@ -93,6 +99,10 @@ interface UiAutomationObservation {
 }
 
 const observations = new Map<string, ObservationCache>();
+const virtualCursorByOwner = new Map<string, { windowHandle: string; x: number; y: number; targetHandle: string }>();
+const REAL_MOUSE_MIN_CLICK_INTERVAL_MS = 350;
+let lastRealMouseClickAt = 0;
+let realMouseClickQueue: Promise<void> = Promise.resolve();
 let takeoverOverlayPid: number | null = null;
 let lastTakeoverOverlayStyle: { colors?: string[]; speed?: number; width?: number } = {};
 
@@ -110,7 +120,69 @@ function psQuote(value: string): string {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-type ComputerUsePowerShellLane = 'action' | 'uia' | 'windows' | 'uia_advisory' | 'windows_advisory' | 'sparse';
+const SEND_KEYS_ALIASES: Record<string, string> = {
+  enter: 'ENTER', return: 'ENTER',
+  esc: 'ESC', escape: 'ESC',
+  backspace: 'BACKSPACE', bksp: 'BACKSPACE',
+  delete: 'DELETE', del: 'DELETE',
+  insert: 'INSERT', ins: 'INSERT',
+  tab: 'TAB', space: 'SPACE',
+  up: 'UP', arrowup: 'UP', 'arrow-up': 'UP',
+  down: 'DOWN', arrowdown: 'DOWN', 'arrow-down': 'DOWN',
+  left: 'LEFT', arrowleft: 'LEFT', 'arrow-left': 'LEFT',
+  right: 'RIGHT', arrowright: 'RIGHT', 'arrow-right': 'RIGHT',
+  home: 'HOME', end: 'END',
+  pageup: 'PGUP', 'page-up': 'PGUP', pgup: 'PGUP',
+  pagedown: 'PGDN', 'page-down': 'PGDN', pgdn: 'PGDN',
+  plus: '+', minus: '-',
+};
+
+function normalizeSendKeysKey(value: string): string | undefined {
+  const key = String(value || '').trim();
+  if (!key) return undefined;
+  const lower = key.toLowerCase();
+  const singleAlias = SEND_KEYS_ALIASES[lower];
+  if (singleAlias) return `{${singleAlias}}`;
+  if (/^f(?:[1-9]|1[0-6])$/i.test(key)) return `{${key.toUpperCase()}}`;
+
+  const parts = key.split('+').map(part => part.trim());
+  if (parts.length > 1) {
+    const modifiers = new Set<string>();
+    let validChord = true;
+    for (const part of parts.slice(0, -1)) {
+      const modifier = part.toLowerCase();
+      if (modifier === 'ctrl' || modifier === 'control') modifiers.add('ctrl');
+      else if (modifier === 'shift') modifiers.add('shift');
+      else if (modifier === 'alt' || modifier === 'option') modifiers.add('alt');
+      else { validChord = false; break; }
+    }
+    const baseKey = parts[parts.length - 1];
+    if (validChord && modifiers.size > 0 && baseKey) {
+      let base = baseKey;
+      let shift = modifiers.has('shift');
+      if (/^[A-Z]$/.test(base) && !shift) shift = true;
+      if (/^[A-Za-z]$/.test(base)) base = base.toLowerCase();
+      const alias = SEND_KEYS_ALIASES[base.toLowerCase()];
+      if (alias) base = `{${alias}}`;
+      else if (/^f(?:[1-9]|1[0-6])$/i.test(base)) base = `{${base.toUpperCase()}}`;
+      else if (base.length !== 1) return undefined;
+      const prefix = `${modifiers.has('ctrl') ? '^' : ''}${shift ? '+' : ''}${modifiers.has('alt') ? '%' : ''}`;
+      return `${prefix}${base}`;
+    }
+  }
+
+  // Preserve the existing .NET SendKeys notation (for example ^s or {ENTER}).
+  return key;
+}
+
+function encodeSendKeysText(value: string): string {
+  return String(value)
+    .replace(/\r\n|\r|\n/g, '{ENTER}')
+    .replace(/\t/g, '{TAB}')
+    .replace(/[+^%~(){}]/g, character => `{${character}}`);
+}
+
+type ComputerUsePowerShellLane = 'action' | 'uia' | 'windows' | 'uia_advisory' | 'windows_advisory' | 'window_capture' | 'sparse';
 
 async function runPowerShell(script: string, timeout = 30000, lane: ComputerUsePowerShellLane = 'action'): Promise<{ ok: boolean; output: string; elapsedMs: number }> {
   return await runPersistentPowerShell(script, timeout, lane);
@@ -242,13 +314,24 @@ function captureFailure(action: 'observe' | 'app_observe', app?: AppWindowInfo):
   };
 }
 
-function jpegCaptureScript(outPath: string, boundsScript: string[], requestedMaxWidth?: number, requestedMaxHeight?: number): string {
+function jpegCaptureScript(outPath: string, boundsScript: string[], requestedMaxWidth?: number, requestedMaxHeight?: number, captureWindowHandle?: string, expectedProcessId?: number): string {
   const { maxWidth, maxHeight } = captureBounds(requestedMaxWidth, requestedMaxHeight);
+  const captureScript = captureWindowHandle
+    ? [
+      `$captureHwnd = [IntPtr]${Number.parseInt(String(captureWindowHandle).replace(/^0x/i, ''), 16) || 0}`,
+      'if (-not [NewmarkComputerUseExtendedNative]::IsWindow($captureHwnd)) { throw "Window handle is no longer valid." }',
+      ...(Number.isFinite(Number(expectedProcessId)) && Number(expectedProcessId) > 0 ? [`if ([NewmarkComputerUseExtendedNative]::GetProcessId($captureHwnd) -ne ${Math.floor(Number(expectedProcessId))}) { throw "Window handle ownership changed before capture." }`] : []),
+      'if ([NewmarkComputerUseExtendedNative]::IsIconic($captureHwnd)) { throw "A minimized window has no capturable presentation." }',
+      '$captureHdc = $sourceGraphics.GetHdc()',
+      'try { $captured = [NewmarkComputerUseExtendedNative]::PrintWindow($captureHwnd, $captureHdc, 2) } finally { $sourceGraphics.ReleaseHdc($captureHdc) }',
+      'if (-not $captured) { throw "PrintWindow could not render this application window." }',
+    ]
+    : ['$sourceGraphics.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size($w,$h)))'];
   return [
     ...boundsScript,
     '$source = New-Object System.Drawing.Bitmap $w, $h',
     '$sourceGraphics = [System.Drawing.Graphics]::FromImage($source)',
-    '$sourceGraphics.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size($w,$h)))',
+    ...captureScript,
     `$maxWidth = ${maxWidth}; $maxHeight = ${maxHeight}`,
     '$scale = [Math]::Min(1.0, [Math]::Min(($maxWidth / [double]$w), ($maxHeight / [double]$h)))',
     '$imageWidth = [Math]::Max(1, [int][Math]::Round($w * $scale))',
@@ -741,7 +824,7 @@ function skippedUiAutomation(error?: string): UiAutomationObservation {
   return { elements: [], visited: 0, ...(error ? { error } : {}), elapsedMs: 0 };
 }
 
-async function observeAppWindows(maxChars: number, timeoutMs = 30000, lane: 'windows' | 'windows_advisory' = 'windows'): Promise<{ apps: AppWindowInfo[]; error?: string; elapsedMs: number }> {
+async function observeAppWindows(maxChars: number, timeoutMs = 30000, lane: 'windows' | 'windows_advisory' = 'windows', includeOccluded = false): Promise<{ apps: AppWindowInfo[]; error?: string; elapsedMs: number }> {
   const limit = Math.min(Math.max(Math.floor(maxChars || 30000), 1000), 200000);
   const script = [
     '$root = [System.Windows.Automation.AutomationElement]::RootElement',
@@ -753,9 +836,15 @@ async function observeAppWindows(maxChars: number, timeoutMs = 30000, lane: 'win
     '    $processId = [int]$el.Current.ProcessId',
     '    $proc = ""; try { $proc = (Get-Process -Id $processId -ErrorAction SilentlyContinue).ProcessName } catch {}',
     '    $title = [string]$el.Current.Name',
-    '    if ($processId -gt 0 -and ($title -or $proc) -and $r.Width -gt 40 -and $r.Height -gt 40 -and -not $el.Current.IsOffscreen) {',
+    '    $nativeHandle = [IntPtr]::new([int64]$el.Current.NativeWindowHandle)',
+    ...(includeOccluded ? [
+      '    $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '    $intersectsScreen = $r.X -lt ($screen.X + $screen.Width) -and ($r.X + $r.Width) -gt $screen.X -and $r.Y -lt ($screen.Y + $screen.Height) -and ($r.Y + $r.Height) -gt $screen.Y',
+      '    $eligible = $nativeHandle -ne [IntPtr]::Zero -and [NewmarkComputerUseExtendedNative]::IsWindowVisible($nativeHandle) -and -not [NewmarkComputerUseExtendedNative]::IsIconic($nativeHandle) -and $intersectsScreen',
+    ] : ['$eligible = -not $el.Current.IsOffscreen']),
+    '    if ($processId -gt 0 -and ($title -or $proc) -and $r.Width -gt 40 -and $r.Height -gt 40 -and $eligible) {',
     '      $items.Add([pscustomobject]@{',
-    '        handle=("0x{0:X}" -f [int64]$el.Current.NativeWindowHandle);',
+    '        handle=("0x{0:X}" -f $nativeHandle.ToInt64());',
     '        title=$title;',
     '        process_id=$processId;',
     '        process_name=$proc;',
@@ -779,7 +868,7 @@ async function observeAppWindows(maxChars: number, timeoutMs = 30000, lane: 'win
   return { apps: parseJsonArray<AppWindowInfo>(result.output), elapsedMs: result.elapsedMs };
 }
 
-async function observeAppWindowByHandle(handle: string): Promise<{ app?: AppWindowInfo; error?: string; elapsedMs: number }> {
+async function observeAppWindowByHandle(handle: string, includeOccluded = false): Promise<{ app?: AppWindowInfo; error?: string; elapsedMs: number }> {
   const handleHex = String(handle || '').trim().replace(/^0x/i, '').replace(/[^0-9a-f]/gi, '');
   if (!handleHex) return { error: 'window_handle is invalid.', elapsedMs: 0 };
   const script = [
@@ -790,7 +879,11 @@ async function observeAppWindowByHandle(handle: string): Promise<{ app?: AppWind
     '$processId = [int]$el.Current.ProcessId',
     '$proc = ""; try { $proc = (Get-Process -Id $processId -ErrorAction SilentlyContinue).ProcessName } catch {}',
     '$title = [string]$el.Current.Name',
-    'if ($processId -le 0 -or $r.Width -le 40 -or $r.Height -le 40 -or $el.Current.IsOffscreen) { throw "Window handle does not reference a visible application window." }',
+    ...(includeOccluded ? [
+      '$screen = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+      '$intersectsScreen = $r.X -lt ($screen.X + $screen.Width) -and ($r.X + $r.Width) -gt $screen.X -and $r.Y -lt ($screen.Y + $screen.Height) -and ($r.Y + $r.Height) -gt $screen.Y',
+      'if ($processId -le 0 -or $r.Width -le 40 -or $r.Height -le 40 -or -not [NewmarkComputerUseExtendedNative]::IsWindowVisible($nativeHandle) -or [NewmarkComputerUseExtendedNative]::IsIconic($nativeHandle) -or -not $intersectsScreen) { throw "Window is hidden, minimized, or outside the virtual screen." }',
+    ] : ['if ($processId -le 0 -or $r.Width -le 40 -or $r.Height -le 40 -or $el.Current.IsOffscreen) { throw "Window handle does not reference a visible application window." }']),
     'Write-Output ([pscustomobject]@{',
     '  handle=("0x{0:X}" -f [int64]$el.Current.NativeWindowHandle);',
     '  title=$title;',
@@ -825,12 +918,12 @@ function appMatches(app: AppWindowInfo, target: string, handle?: string): boolea
   return normalizeText(app.title).includes(q) || normalizeText(app.process_name).includes(q) || String(app.process_id) === q;
 }
 
-async function selectAppWindow(target?: string, handle?: string): Promise<{ app?: AppWindowInfo; apps: AppWindowInfo[]; error?: string; elapsedMs: number }> {
+async function selectAppWindow(target?: string, handle?: string, includeOccluded = false): Promise<{ app?: AppWindowInfo; apps: AppWindowInfo[]; error?: string; elapsedMs: number }> {
   if (String(handle || '').trim()) {
-    const direct = await observeAppWindowByHandle(String(handle));
+    const direct = await observeAppWindowByHandle(String(handle), includeOccluded);
     if (direct.app) return { app: direct.app, apps: [direct.app], elapsedMs: direct.elapsedMs };
   }
-  const observed = await observeAppWindows(60000);
+  const observed = await observeAppWindows(60000, 30000, 'windows', includeOccluded);
   const apps = observed.apps;
   if (!target && !handle) return { apps, error: 'app_target, window_handle, process name, title, or process id is required.', elapsedMs: observed.elapsedMs };
   const app = apps.find(item => appMatches(item, String(target || ''), handle));
@@ -874,7 +967,7 @@ async function waitForUi(options: ComputerUseOptions, ownerId: string): Promise<
 
   const directHandle = requestedHandle || (!appTarget ? String(cache?.windowHandle || '') : '');
   if (directHandle) {
-    const direct = await observeAppWindowByHandle(directHandle);
+    const direct = await observeAppWindowByHandle(directHandle, options.mouseMode === 'virtual');
     attempts += 1;
     if (!direct.app) {
       return { ok: false, action: 'wait_for', status: 'window_unavailable', error: direct.error || 'The selected window is no longer available.', elapsed_ms: Date.now() - startedAt, attempts };
@@ -897,7 +990,7 @@ async function waitForUi(options: ComputerUseOptions, ownerId: string): Promise<
 
     if (!app && appTarget) {
       if (Date.now() >= nextWindowPollAt) {
-        const observed = await observeAppWindows(30000, 750, 'windows_advisory');
+        const observed = await observeAppWindows(30000, 750, 'windows_advisory', options.mouseMode === 'virtual');
         attempts += 1;
         lastWindowError = observed.error;
         app = observed.apps.find(candidate => appMatches(candidate, appTarget));
@@ -1011,6 +1104,7 @@ async function cropScreenshot(
   captureMaxWidth?: number,
   captureMaxHeight?: number,
   includeUiTree = true,
+  captureOccludedWindow = false,
 ): Promise<Record<string, unknown>> {
   const totalStarted = Date.now();
   const outPath = ephemeralScreenshotPath('app');
@@ -1019,14 +1113,17 @@ async function cropScreenshot(
     const b = app.bbox;
     const script = jpegCaptureScript(outPath, [
       `$x=${Math.floor(b.x)}; $y=${Math.floor(b.y)}; $w=${Math.max(1, Math.floor(b.width))}; $h=${Math.max(1, Math.floor(b.height))}`,
-    ], captureMaxWidth, captureMaxHeight);
+    ], captureMaxWidth, captureMaxHeight, captureOccludedWindow ? app.handle : undefined, captureOccludedWindow ? app.process_id : undefined);
     const [result, ui] = await Promise.all([
-      runPowerShell(script, 30000),
+      captureOccludedWindow ? runPowerShell(script, 15000, 'window_capture') : runPowerShell(script, 30000),
       includeUiTree
         ? observeUiAutomation(30000, app.handle, 750, 'uia_advisory')
         : Promise.resolve(skippedUiAutomation()),
     ]);
-    if (!result.ok) return captureFailure('app_observe', app);
+    if (!result.ok) return {
+      ...captureFailure('app_observe', app),
+      ...(captureOccludedWindow ? { error: `Background window presentation capture failed: ${String(result.output || 'PrintWindow failed').slice(0, 1200)}` } : {}),
+    };
     let parsed: Record<string, unknown> = {};
     try { parsed = JSON.parse(result.output); } catch { return captureFailure('app_observe', app); }
     const elements = ui.elements;
@@ -1050,8 +1147,11 @@ async function cropScreenshot(
       screenshot_retention: allowEphemeralVisionImage ? 'ephemeral-delete-after-vision-input' : 'ephemeral-deleted-before-tool-return',
       coordinate_system: 'virtual-screen-pixels',
       perception: {
-        mode: includeUiTree ? 'native-application-screenshot-plus-windows-ui-automation' : 'native-application-screenshot-only',
-        application_scope: 'single-visible-window',
+        mode: captureOccludedWindow
+          ? (includeUiTree ? 'background-window-printwindow-plus-windows-ui-automation' : 'background-window-printwindow-only')
+          : (includeUiTree ? 'native-application-screenshot-plus-windows-ui-automation' : 'native-application-screenshot-only'),
+        application_scope: captureOccludedWindow ? 'single-window-including-occluded-window' : 'single-visible-window',
+        presentation_capture: captureOccludedWindow ? 'PrintWindow; target-application-rendering-support-required; minimized-window-not-supported' : undefined,
         ui_tree_status: includeUiTree ? (ui.error ? 'unavailable' : 'captured') : 'skipped',
         ui_tree_skipped: !includeUiTree,
         element_count: elements.length,
@@ -1090,8 +1190,7 @@ async function activateApp(app: AppWindowInfo, dryRun = false): Promise<Record<s
   await pulseTakeoverOverlay();
   const script = [
     `$h = [IntPtr]${Number.parseInt(String(app.handle || '0').replace(/^0x/i, ''), 16) || 0}`,
-    '[NewmarkComputerUseNative]::ShowWindow($h, 9) | Out-Null',
-    '[NewmarkComputerUseNative]::SetForegroundWindow($h) | Out-Null',
+    'if (-not [NewmarkComputerUseNative]::ActivateWindow($h)) { throw "Windows did not grant foreground focus to the selected application window." }',
     `Write-Output (@{ ok=$true; action='app_activate'; handle=${psQuote(app.handle)} } | ConvertTo-Json -Compress)`,
   ].join('\r\n');
   const result = await runPowerShell(script, 10000);
@@ -1429,6 +1528,24 @@ async function wait(durationMs: number): Promise<Record<string, unknown>> {
   return { ok: true, action: 'wait', duration_ms: Date.now() - start };
 }
 
+async function withRealMouseClickLimit<T>(operation: () => Promise<T>): Promise<T> {
+  let unlock = () => {};
+  const previous = realMouseClickQueue;
+  realMouseClickQueue = new Promise<void>(resolve => { unlock = resolve; });
+  await previous;
+  try {
+    const delayMs = Math.max(0, lastRealMouseClickAt + REAL_MOUSE_MIN_CLICK_INTERVAL_MS - Date.now());
+    if (delayMs > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
+    try {
+      return await operation();
+    } finally {
+      lastRealMouseClickAt = Date.now();
+    }
+  } finally {
+    unlock();
+  }
+}
+
 async function moveOrClick(action: string, x: number, y: number, button: string, dryRun: boolean, target?: SemanticObject): Promise<Record<string, unknown>> {
   const safeX = Math.floor(Number(x));
   const safeY = Math.floor(Number(y));
@@ -1438,20 +1555,54 @@ async function moveOrClick(action: string, x: number, y: number, button: string,
   const down = isRight ? '0x0008' : '0x0002';
   const up = isRight ? '0x0010' : '0x0004';
   const clickScript = action === 'click'
-    ? `[NewmarkComputerUseNative]::mouse_event(${down},0,0,0,0); Start-Sleep -Milliseconds 40; [NewmarkComputerUseNative]::mouse_event(${up},0,0,0,0);`
+    ? `[NewmarkComputerUseNative]::mouse_event(${down},0,0,0,[System.UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NewmarkComputerUseNative]::mouse_event(${up},0,0,0,[System.UIntPtr]::Zero);`
     : '';
   const script = [
-    `[NewmarkComputerUseNative]::SetCursorPos(${safeX}, ${safeY}) | Out-Null`,
+    `if (-not [NewmarkComputerUseExtendedNative]::MoveCursorSmooth(${safeX}, ${safeY})) { throw "Smooth cursor movement failed for the requested screen coordinate." }`,
     clickScript,
-    `Write-Output (@{ ok=$true; action=${psQuote(action)}; x=${safeX}; y=${safeY}; button=${psQuote(button || 'left')} } | ConvertTo-Json -Compress)`,
+    `Write-Output (@{ ok=$true; action=${psQuote(action)}; x=${safeX}; y=${safeY}; button=${psQuote(button || 'left')}; mouse_mode='real'; path_duration_ms=50; minimum_click_interval_ms=${REAL_MOUSE_MIN_CLICK_INTERVAL_MS} } | ConvertTo-Json -Compress)`,
   ].filter(Boolean).join('\r\n');
-  const result = await runPowerShell(script, 15000);
-  if (!result.ok) return { ok: false, action, error: result.output };
-  try {
-    const parsed = JSON.parse(result.output);
-    if (target) parsed.target = { target_id: target.target_id, label: target.label, role: target.role, risk: target.risk };
-    return parsed;
-  } catch { return { ok: true, action, raw: result.output }; }
+  const perform = async (): Promise<Record<string, unknown>> => {
+    const result = await runPowerShell(script, 15000);
+    if (!result.ok) return { ok: false, action, error: result.output };
+    try {
+      const parsed = JSON.parse(result.output);
+      if (target) parsed.target = { target_id: target.target_id, label: target.label, role: target.role, risk: target.risk };
+      return parsed;
+    } catch { return { ok: true, action, raw: result.output }; }
+  };
+  return action === 'click' ? await withRealMouseClickLimit(perform) : await perform();
+}
+
+async function realMouseDrag(action: string, startX: number, startY: number, endX: number, endY: number, button: string, dryRun: boolean, app?: AppWindowInfo): Promise<Record<string, unknown>> {
+  const points = [startX, startY, endX, endY].map(value => Math.floor(Number(value)));
+  if (!points.every(Number.isFinite)) return { ok: false, action, error: 'start_x, start_y, end_x, and end_y are required pixel coordinates.' };
+  const [safeStartX, safeStartY, safeEndX, safeEndY] = points;
+  const normalizedButton = String(button || 'left').toLowerCase();
+  if (normalizedButton !== 'left' && normalizedButton !== 'right') return { ok: false, action, error: 'button must be left or right.' };
+  if (dryRun) return { ok: true, action, dry_run: true, start_x: safeStartX, start_y: safeStartY, end_x: safeEndX, end_y: safeEndY, button: normalizedButton, mouse_mode: 'real', ...(app ? { app } : {}) };
+  const isRight = normalizedButton === 'right';
+  const down = isRight ? '0x0008' : '0x0002';
+  const up = isRight ? '0x0010' : '0x0004';
+  const script = [
+    '$buttonDown = $false',
+    'try {',
+    `  if (-not [NewmarkComputerUseExtendedNative]::MoveCursorSmooth(${safeStartX}, ${safeStartY})) { throw "Smooth cursor movement to drag start failed." }`,
+    `  [NewmarkComputerUseNative]::mouse_event(${down},0,0,0,[System.UIntPtr]::Zero)`,
+    '  $buttonDown = $true',
+    `  if (-not [NewmarkComputerUseExtendedNative]::MoveCursorSmooth(${safeEndX}, ${safeEndY})) { throw "Smooth cursor movement during drag failed." }`,
+    '} finally {',
+    `  if ($buttonDown) { [NewmarkComputerUseNative]::mouse_event(${up},0,0,0,[System.UIntPtr]::Zero) }`,
+    '}',
+    `Write-Output (@{ ok=$true; action=${psQuote(action)}; start_x=${safeStartX}; start_y=${safeStartY}; end_x=${safeEndX}; end_y=${safeEndY}; button=${psQuote(normalizedButton)}; mouse_mode='real'; approach_path_duration_ms=50; drag_path_duration_ms=50; minimum_click_interval_ms=${REAL_MOUSE_MIN_CLICK_INTERVAL_MS} } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const perform = async (): Promise<Record<string, unknown>> => {
+    const result = await runPowerShell(script, 15000);
+    if (!result.ok) return { ok: false, action, error: result.output, mouse_mode: 'real', ...(app ? { app } : {}) };
+    try { return { ...(JSON.parse(result.output) as Record<string, unknown>), ...(app ? { app } : {}) }; }
+    catch { return { ok: true, action, raw: result.output, mouse_mode: 'real', ...(app ? { app } : {}) }; }
+  };
+  return await withRealMouseClickLimit(perform);
 }
 
 async function scrollAt(x: number, y: number, scrollX: number, scrollY: number, dryRun: boolean, target?: SemanticObject): Promise<Record<string, unknown>> {
@@ -1465,9 +1616,9 @@ async function scrollAt(x: number, y: number, scrollX: number, scrollY: number, 
   const wheel = -deltaY;
   const hwheel = deltaX;
   const script = [
-    `[NewmarkComputerUseNative]::SetCursorPos(${safeX}, ${safeY}) | Out-Null`,
-    wheel ? `[NewmarkComputerUseNative]::mouse_event(0x0800,0,0,${wheel},0);` : '',
-    hwheel ? `[NewmarkComputerUseNative]::mouse_event(0x1000,0,0,${hwheel},0);` : '',
+    `if (-not [NewmarkComputerUseExtendedNative]::MoveCursorSmooth(${safeX}, ${safeY})) { throw "Smooth cursor movement failed for the requested screen coordinate." }`,
+    wheel ? `[NewmarkComputerUseNative]::mouse_event(0x0800,0,0,${wheel},[System.UIntPtr]::Zero);` : '',
+    hwheel ? `[NewmarkComputerUseNative]::mouse_event(0x1000,0,0,${hwheel},[System.UIntPtr]::Zero);` : '',
     `Write-Output (@{ ok=$true; action='scroll'; x=${safeX}; y=${safeY}; scroll_x=${deltaX}; scroll_y=${deltaY} } | ConvertTo-Json -Compress)`,
   ].filter(Boolean).join('\r\n');
   const result = await runPowerShell(script, 15000);
@@ -1479,12 +1630,191 @@ async function scrollAt(x: number, y: number, scrollX: number, scrollY: number, 
   } catch { return { ok: true, action: 'scroll', raw: result.output }; }
 }
 
+async function virtualMouseMoveOrClick(app: AppWindowInfo, ownerId: string, action: 'move' | 'click', x: number, y: number, button: string, dryRun: boolean, target?: SemanticObject): Promise<Record<string, unknown>> {
+  const safeX = Math.floor(Number(x)), safeY = Math.floor(Number(y));
+  if (!Number.isFinite(safeX) || !Number.isFinite(safeY)) return { ok: false, action, error: 'x and y are required pixel coordinates.' };
+  const isRight = String(button || 'left').toLowerCase() === 'right';
+  const prior = virtualCursorByOwner.get(ownerId);
+  const sameWindow = prior?.windowHandle.toLowerCase() === app.handle.toLowerCase();
+  const fromX = sameWindow ? prior!.x : app.center.x, fromY = sameWindow ? prior!.y : app.center.y;
+  if (dryRun) return { ok: true, action, dry_run: true, mouse_mode: 'virtual', x: safeX, y: safeY, system_cursor_moved: false, app };
+  const h = Number.parseInt(String(app.handle || '0').replace(/^0x/i, ''), 16) || 0;
+  const script = [
+    `$root = [IntPtr]${h}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::IsWindow($root)) { throw "The target window is no longer valid." }',
+    `if ([NewmarkComputerUseExtendedNative]::GetProcessId($root) -ne ${app.process_id}) { throw "Window handle ownership changed before input." }`,
+    `if (-not [NewmarkComputerUseExtendedNative]::IsClientPoint($root, ${safeX}, ${safeY})) { throw "Virtual mouse actions are limited to the target window client area." }`,
+    '$foregroundBefore = [NewmarkComputerUseNative]::GetForegroundWindow().ToInt64()',
+    `if (-not [NewmarkComputerUseExtendedNative]::PostMousePath($root, ${Math.floor(fromX)}, ${Math.floor(fromY)}, ${safeX}, ${safeY}, ${action === 'click' ? '$true' : '$false'}, ${isRight ? '$true' : '$false'})) { throw "The target application did not accept the posted mouse path." }`,
+    `$target = [NewmarkComputerUseExtendedNative]::DeepestChildAtScreenPoint($root, ${safeX}, ${safeY})`,
+    `$clientX = ${safeX}; $clientY = ${safeY}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::ScreenToClientPoint($target, [ref]$clientX, [ref]$clientY)) { throw "Could not resolve the target control coordinates." }',
+    '$foregroundAfter = [NewmarkComputerUseNative]::GetForegroundWindow().ToInt64()',
+    `Write-Output (@{ ok=$true; action=${psQuote(action)}; mouse_mode='virtual'; delivery='posted-window-messages'; queued=$true; action_completed=$false; system_cursor_moved=$false; foreground_changed=($foregroundBefore -ne $foregroundAfter); x=${safeX}; y=${safeY}; client_x=$clientX; client_y=$clientY; target_window=${psQuote(app.handle)}; target_control=('0x{0:X}' -f $target.ToInt64()); path_duration_ms=50 } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const result = await runPowerShell(script, 10000);
+  if (!result.ok) return { ok: false, action, mouse_mode: 'virtual', error: result.output, app, system_cursor_moved: false };
+  try {
+    const parsed = JSON.parse(result.output) as Record<string, unknown>;
+    const targetHandle = String(parsed.target_control || app.handle);
+    virtualCursorByOwner.set(ownerId, { windowHandle: app.handle, x: safeX, y: safeY, targetHandle });
+    if (target) parsed.target = { target_id: target.target_id, label: target.label, role: target.role, risk: target.risk };
+    return { ...parsed, app };
+  } catch { return { ok: true, action, mouse_mode: 'virtual', raw: result.output, app, system_cursor_moved: false }; }
+}
+
+async function virtualMouseDrag(app: AppWindowInfo, ownerId: string, action: string, startX: number, startY: number, endX: number, endY: number, button: string, dryRun: boolean): Promise<Record<string, unknown>> {
+  const points = [startX, startY, endX, endY].map(value => Math.floor(Number(value)));
+  if (!points.every(Number.isFinite)) return { ok: false, action, mouse_mode: 'virtual', error: 'start_x, start_y, end_x, and end_y are required pixel coordinates.' };
+  const [safeStartX, safeStartY, safeEndX, safeEndY] = points;
+  const normalizedButton = String(button || 'left').toLowerCase();
+  if (normalizedButton !== 'left' && normalizedButton !== 'right') return { ok: false, action, mouse_mode: 'virtual', error: 'button must be left or right.' };
+  const prior = virtualCursorByOwner.get(ownerId);
+  const sameWindow = prior?.windowHandle.toLowerCase() === app.handle.toLowerCase();
+  const fromX = sameWindow ? prior!.x : app.center.x, fromY = sameWindow ? prior!.y : app.center.y;
+  if (dryRun) return { ok: true, action, dry_run: true, mouse_mode: 'virtual', start_x: safeStartX, start_y: safeStartY, end_x: safeEndX, end_y: safeEndY, button: normalizedButton, system_cursor_moved: false, app };
+  const h = Number.parseInt(String(app.handle || '0').replace(/^0x/i, ''), 16) || 0;
+  const isRight = normalizedButton === 'right';
+  const script = [
+    `$root = [IntPtr]${h}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::IsWindow($root)) { throw "The target window is no longer valid." }',
+    `if ([NewmarkComputerUseExtendedNative]::GetProcessId($root) -ne ${app.process_id}) { throw "Window handle ownership changed before drag input." }`,
+    `if (-not [NewmarkComputerUseExtendedNative]::IsClientPoint($root, ${safeStartX}, ${safeStartY}) -or -not [NewmarkComputerUseExtendedNative]::IsClientPoint($root, ${safeEndX}, ${safeEndY})) { throw "Virtual drag endpoints must be inside the target window client area." }`,
+    '$foregroundBefore = [NewmarkComputerUseNative]::GetForegroundWindow().ToInt64()',
+    `if (-not [NewmarkComputerUseExtendedNative]::PostMouseDrag($root, ${Math.floor(fromX)}, ${Math.floor(fromY)}, ${safeStartX}, ${safeStartY}, ${safeEndX}, ${safeEndY}, ${isRight ? '$true' : '$false'})) { throw "The target application did not accept the posted drag path." }`,
+    `$target = [NewmarkComputerUseExtendedNative]::DeepestChildAtScreenPoint($root, ${safeStartX}, ${safeStartY})`,
+    '$foregroundAfter = [NewmarkComputerUseNative]::GetForegroundWindow().ToInt64()',
+    `Write-Output (@{ ok=$true; action=${psQuote(action)}; mouse_mode='virtual'; delivery='posted-window-messages'; queued=$true; action_completed=$false; system_cursor_moved=$false; foreground_changed=($foregroundBefore -ne $foregroundAfter); start_x=${safeStartX}; start_y=${safeStartY}; end_x=${safeEndX}; end_y=${safeEndY}; button=${psQuote(normalizedButton)}; target_window=${psQuote(app.handle)}; target_control=('0x{0:X}' -f $target.ToInt64()); approach_path_duration_ms=50; drag_path_duration_ms=50 } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const result = await runPowerShell(script, 10000);
+  if (!result.ok) return { ok: false, action, mouse_mode: 'virtual', error: result.output, app, system_cursor_moved: false };
+  try {
+    const parsed = JSON.parse(result.output) as Record<string, unknown>;
+    virtualCursorByOwner.set(ownerId, { windowHandle: app.handle, x: safeEndX, y: safeEndY, targetHandle: String(parsed.target_control || app.handle) });
+    return { ...parsed, app };
+  } catch { return { ok: true, action, mouse_mode: 'virtual', raw: result.output, app, system_cursor_moved: false }; }
+}
+
+async function virtualScroll(app: AppWindowInfo, x: number, y: number, scrollX: number, scrollY: number, dryRun: boolean): Promise<Record<string, unknown>> {
+  const safeX = Math.floor(Number(x)), safeY = Math.floor(Number(y));
+  const deltaX = Math.floor(Number(scrollX || 0)), deltaY = Math.floor(Number(scrollY || 0));
+  if (!Number.isFinite(safeX) || !Number.isFinite(safeY) || (!deltaX && !deltaY)) return { ok: false, action: 'app_scroll', error: 'A valid point and non-zero scroll delta are required.' };
+  if (dryRun) return { ok: true, action: 'app_scroll', dry_run: true, mouse_mode: 'virtual', x: safeX, y: safeY, scroll_x: deltaX, scroll_y: deltaY, system_cursor_moved: false };
+  const h = Number.parseInt(String(app.handle || '0').replace(/^0x/i, ''), 16) || 0;
+  const wheelY = ((-deltaY & 0xffff) << 16) >>> 0, wheelX = ((deltaX & 0xffff) << 16) >>> 0;
+  const script = [
+    `$root = [IntPtr]${h}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::IsClientPoint($root, ' + safeX + ', ' + safeY + ')) { throw "Virtual scrolling is limited to the target window client area." }',
+    `if ([NewmarkComputerUseExtendedNative]::GetProcessId($root) -ne ${app.process_id}) { throw "Window handle ownership changed before scrolling." }`,
+    `$target = [NewmarkComputerUseExtendedNative]::DeepestChildAtScreenPoint($root, ${safeX}, ${safeY})`,
+    `$lParam = [NewmarkComputerUseExtendedNative]::PackPoint(${safeX}, ${safeY})`,
+    ...(deltaY ? [`if (-not [NewmarkComputerUseExtendedNative]::PostWindowMessage($target, 0x020A, [uint32]${wheelY}, $lParam)) { throw "WM_MOUSEWHEEL could not be queued." }`] : []),
+    ...(deltaX ? [`if (-not [NewmarkComputerUseExtendedNative]::PostWindowMessage($target, 0x020E, [uint32]${wheelX}, $lParam)) { throw "WM_MOUSEHWHEEL could not be queued." }`] : []),
+    `Write-Output (@{ ok=$true; action='app_scroll'; mouse_mode='virtual'; delivery='posted-window-messages'; queued=$true; action_completed=$false; system_cursor_moved=$false; x=${safeX}; y=${safeY}; scroll_x=${deltaX}; scroll_y=${deltaY}; target_window=${psQuote(app.handle)} } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const result = await runPowerShell(script, 10000);
+  if (!result.ok) return { ok: false, action: 'app_scroll', mouse_mode: 'virtual', error: result.output, app, system_cursor_moved: false };
+  try { return { ...(JSON.parse(result.output) as Record<string, unknown>), app }; }
+  catch { return { ok: true, action: 'app_scroll', mouse_mode: 'virtual', raw: result.output, app, system_cursor_moved: false }; }
+}
+
+function virtualKeyCodes(key: string): { modifiers: number[]; keyCode: number; shiftCase?: boolean } | undefined {
+  const aliases: Record<string, number> = {
+    enter: 0x0d, return: 0x0d, tab: 0x09, esc: 0x1b, escape: 0x1b, backspace: 0x08, bksp: 0x08,
+    delete: 0x2e, del: 0x2e, insert: 0x2d, ins: 0x2d, space: 0x20, up: 0x26, arrowup: 0x26,
+    down: 0x28, arrowdown: 0x28, left: 0x25, arrowleft: 0x25, right: 0x27, arrowright: 0x27,
+    home: 0x24, end: 0x23, pageup: 0x21, pgup: 0x21, pagedown: 0x22, pgdn: 0x22,
+  };
+  let parts = String(key || '').trim().split('+').map(part => part.trim()).filter(Boolean);
+  if (parts.length === 1) {
+    const notation = /^([+^%]*)(?:\{([^{}]+)\}|(.))$/.exec(parts[0]);
+    if (notation && (notation[1] || notation[2])) {
+      const modifiers = notation[1].split('').map(modifier => modifier === '^' ? 0x11 : modifier === '%' ? 0x12 : 0x10);
+      parts = [...modifiers.map(code => code === 0x11 ? 'ctrl' : code === 0x12 ? 'alt' : 'shift'), notation[2] || notation[3]];
+    }
+  }
+  if (!parts.length) return undefined;
+  const modifiers: number[] = [];
+  for (const part of parts.slice(0, -1)) {
+    const modifier = part.toLowerCase();
+    const code = modifier === 'ctrl' || modifier === 'control' ? 0x11 : modifier === 'alt' ? 0x12 : modifier === 'shift' ? 0x10 : 0;
+    if (!code) return undefined;
+    if (!modifiers.includes(code)) modifiers.push(code);
+  }
+  const final = parts[parts.length - 1];
+  const lower = final.toLowerCase();
+  let keyCode = aliases[lower];
+  if (!keyCode && /^f(?:[1-9]|1[0-6])$/i.test(final)) keyCode = 0x70 + Number(final.slice(1)) - 1;
+  if (!keyCode && /^[a-z0-9]$/i.test(final)) keyCode = final.toUpperCase().charCodeAt(0);
+  if (!keyCode || keyCode > 0xffff) return undefined;
+  const shiftCase = /^[A-Z]$/.test(final) && !modifiers.includes(0x10);
+  if (shiftCase) modifiers.push(0x10);
+  return { modifiers, keyCode, shiftCase };
+}
+
+async function virtualTypeText(app: AppWindowInfo, ownerId: string, text: string, dryRun: boolean): Promise<Record<string, unknown>> {
+  const value = String(text || '');
+  if (!value) return { ok: false, action: 'app_type', error: 'text is required.' };
+  if (value.length > 4096) return { ok: false, action: 'app_type', error: 'Virtual app_type is capped at 4096 UTF-16 code units per action.' };
+  const prior = virtualCursorByOwner.get(ownerId);
+  const targetHandle = prior?.windowHandle.toLowerCase() === app.handle.toLowerCase() ? prior.targetHandle : app.handle;
+  if (dryRun) return { ok: true, action: 'app_type', dry_run: true, mouse_mode: 'virtual', chars: value.length, app, system_cursor_moved: false };
+  const h = Number.parseInt(String(targetHandle || app.handle).replace(/^0x/i, ''), 16) || 0;
+  const codes = Array.from({ length: value.length }, (_, index) => value.charCodeAt(index));
+  const script = [
+    `$target = [IntPtr]${h}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::IsWindow($target)) { throw "The target control window is no longer valid." }',
+    `if ([NewmarkComputerUseExtendedNative]::GetProcessId($target) -ne ${app.process_id}) { throw "Target control ownership changed before typing." }`,
+    `$codes = @(${codes.join(',')})`,
+    'foreach ($code in $codes) { if (-not [NewmarkComputerUseExtendedNative]::PostWindowMessage($target, 0x0102, [uint32]$code, 0)) { throw "WM_CHAR could not be queued for the target window." } }',
+    `Write-Output (@{ ok=$true; action='app_type'; mouse_mode='virtual'; delivery='posted-window-messages'; queued=$true; action_completed=$false; system_cursor_moved=$false; chars=${value.length}; target_window=${psQuote(app.handle)} } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const result = await runPowerShell(script, 10000);
+  if (!result.ok) return { ok: false, action: 'app_type', mouse_mode: 'virtual', error: result.output, app, system_cursor_moved: false };
+  try { return { ...(JSON.parse(result.output) as Record<string, unknown>), app }; }
+  catch { return { ok: true, action: 'app_type', mouse_mode: 'virtual', raw: result.output, app, system_cursor_moved: false }; }
+}
+
+async function virtualSendKey(app: AppWindowInfo, ownerId: string, key: string, dryRun: boolean): Promise<Record<string, unknown>> {
+  const parsed = virtualKeyCodes(key);
+  if (!parsed) return { ok: false, action: 'app_key', mouse_mode: 'virtual', error: 'Virtual app_key accepts one key or a ctrl/alt/shift chord such as ctrl+l, enter, or F5.' };
+  const prior = virtualCursorByOwner.get(ownerId);
+  const targetHandle = prior?.windowHandle.toLowerCase() === app.handle.toLowerCase() ? prior.targetHandle : app.handle;
+  if (dryRun) return { ok: true, action: 'app_key', dry_run: true, mouse_mode: 'virtual', key, app, system_cursor_moved: false };
+  const h = Number.parseInt(String(targetHandle || app.handle).replace(/^0x/i, ''), 16) || 0;
+  const keyDowns = [...parsed.modifiers, parsed.keyCode];
+  const keyUps = [...keyDowns].reverse();
+  const script = [
+    `$target = [IntPtr]${h}`,
+    'if (-not [NewmarkComputerUseExtendedNative]::IsWindow($target)) { throw "The target control window is no longer valid." }',
+    `if ([NewmarkComputerUseExtendedNative]::GetProcessId($target) -ne ${app.process_id}) { throw "Target control ownership changed before sending keys." }`,
+    ...keyDowns.map(code => `if (-not [NewmarkComputerUseExtendedNative]::PostWindowMessage($target, 0x0100, ${code}, [NewmarkComputerUseExtendedNative]::KeyMessageLParam(${code}, $false))) { throw "WM_KEYDOWN could not be queued." }`),
+    ...keyUps.map(code => `if (-not [NewmarkComputerUseExtendedNative]::PostWindowMessage($target, 0x0101, ${code}, [NewmarkComputerUseExtendedNative]::KeyMessageLParam(${code}, $true))) { throw "WM_KEYUP could not be queued." }`),
+    `Write-Output (@{ ok=$true; action='app_key'; mouse_mode='virtual'; delivery='posted-window-messages'; queued=$true; action_completed=$false; system_cursor_moved=$false; key=${psQuote(key)}; target_window=${psQuote(app.handle)} } | ConvertTo-Json -Compress)`,
+  ].join('\r\n');
+  const result = await runPowerShell(script, 10000);
+  if (!result.ok) return { ok: false, action: 'app_key', mouse_mode: 'virtual', error: result.output, app, system_cursor_moved: false };
+  try { return { ...(JSON.parse(result.output) as Record<string, unknown>), app }; }
+  catch { return { ok: true, action: 'app_key', mouse_mode: 'virtual', raw: result.output, app, system_cursor_moved: false }; }
+}
+
+function bindVirtualApp(app: AppWindowInfo, ownerId: string, dryRun: boolean): Record<string, unknown> {
+  if (!dryRun) virtualCursorByOwner.set(ownerId, { windowHandle: app.handle, x: app.center.x, y: app.center.y, targetHandle: app.handle });
+  return { ok: true, action: 'app_activate', mouse_mode: 'virtual', virtual_window_bound: true, foreground_activated: false, system_cursor_moved: false, ...(dryRun ? { dry_run: true } : {}), app };
+}
+
+function clearVirtualCursor(ownerId: string): void {
+  for (const key of virtualCursorByOwner.keys()) {
+    if (key === ownerId || key.startsWith(`${ownerId}:`)) virtualCursorByOwner.delete(key);
+  }
+}
+
 async function typeText(text: string, dryRun: boolean): Promise<Record<string, unknown>> {
   const value = String(text || '');
   if (!value) return { ok: false, action: 'type', error: 'text is required.' };
   if (dryRun) return { ok: true, action: 'type', dry_run: true, chars: value.length };
   const script = [
-    `[System.Windows.Forms.SendKeys]::SendWait(${psQuote(value)})`,
+    `[System.Windows.Forms.SendKeys]::SendWait(${psQuote(encodeSendKeysText(value))})`,
     `Write-Output (@{ ok=$true; action='type'; chars=${value.length} } | ConvertTo-Json -Compress)`,
   ].join('\r\n');
   const result = await runPowerShell(script, 15000);
@@ -1496,8 +1826,10 @@ async function sendKey(key: string, dryRun: boolean): Promise<Record<string, unk
   const value = String(key || '').trim();
   if (!value) return { ok: false, action: 'key', error: 'key is required.' };
   if (dryRun) return { ok: true, action: 'key', dry_run: true, key: value };
+  const sendKeysValue = normalizeSendKeysKey(value);
+  if (!sendKeysValue) return { ok: false, action: 'key', error: `Unsupported key or key chord: ${value}` };
   const script = [
-    `[System.Windows.Forms.SendKeys]::SendWait(${psQuote(value)})`,
+    `[System.Windows.Forms.SendKeys]::SendWait(${psQuote(sendKeysValue)})`,
     `Write-Output (@{ ok=$true; action='key'; key=${psQuote(value)} } | ConvertTo-Json -Compress)`,
   ].join('\r\n');
   const result = await runPowerShell(script, 15000);
@@ -1615,6 +1947,8 @@ export const computerUseInternals = {
   ephemeralScreenshotPath,
   sparseMeasurementSampleBudget,
   stringifyComputerUseResult,
+  normalizeSendKeysKey,
+  encodeSendKeysText,
 };
 
 export async function runComputerUse(options: ComputerUseOptions): Promise<string> {
@@ -1625,30 +1959,43 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<strin
     result = { ok: false, action, error: 'computer_use currently supports native desktop control on Windows only.' };
   } else if (action === 'takeover_start') {
     const durationMs = Number(options.durationMs || options.duration_ms || 0);
-    result = await startTakeoverOverlay(durationMs, {
-      colors: options.gradientColors || options.gradient_colors,
-      speed: options.gradientSpeed ?? options.gradient_speed,
-      width: options.gradientWidth ?? options.gradient_width,
-      ownerPid: options.invocation === 'cli' && durationMs > 0 ? 0 : process.pid,
-    });
+    const mouseMode = options.mouseMode === 'virtual' ? 'virtual' : 'real';
+    clearVirtualCursor(ownerId);
+    if (mouseMode === 'virtual') {
+      await stopTakeoverOverlay();
+      result = { ok: true, action, takeover: true, mouse_mode: mouseMode, overlay: false, system_cursor_moved: false, foreground_activated: false };
+    } else {
+      result = await startTakeoverOverlay(durationMs, {
+        colors: options.gradientColors || options.gradient_colors,
+        speed: options.gradientSpeed ?? options.gradient_speed,
+        width: options.gradientWidth ?? options.gradient_width,
+        ownerPid: options.invocation === 'cli' && durationMs > 0 ? 0 : process.pid,
+      });
+      result.mouse_mode = mouseMode;
+    }
   } else if (action === 'takeover_stop') {
     await stopTakeoverOverlay();
+    clearVirtualCursor(ownerId);
     result = { ok: true, action: 'takeover_stop', takeover: false };
   } else if (action === 'observe') {
-    result = await screenshot(
-      options.workspacePath,
-      ownerId,
-      !!options.allowEphemeralVisionImage,
-      !!options.includeRawUi,
-      options.captureMaxWidth,
-      options.captureMaxHeight,
-      options.sparseWaitMs,
-      options.signal,
-      options.includeUiTree !== false,
-    );
+    if (options.mouseMode === 'virtual') {
+      result = { ok: false, action, mouse_mode: 'virtual', error: 'Virtual mode requires app_observe with app_target/window_handle so it never captures or acts on the foreground desktop.' };
+    } else {
+      result = await screenshot(
+        options.workspacePath,
+        ownerId,
+        !!options.allowEphemeralVisionImage,
+        !!options.includeRawUi,
+        options.captureMaxWidth,
+        options.captureMaxHeight,
+        options.sparseWaitMs,
+        options.signal,
+        options.includeUiTree !== false,
+      );
+    }
   } else if (action === 'app_list') {
-    const first = await observeAppWindows(Number(options.maxChars || 60000));
-    const apps = first.apps.length || first.error ? first : await observeAppWindows(Number(options.maxChars || 60000));
+    const first = await observeAppWindows(Number(options.maxChars || 60000), 30000, 'windows', options.mouseMode === 'virtual');
+    const apps = first.apps.length || first.error ? first : await observeAppWindows(Number(options.maxChars || 60000), 30000, 'windows', options.mouseMode === 'virtual');
     result = {
       ok: true,
       action,
@@ -1658,7 +2005,7 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<strin
       telemetry: { total_ms: first.elapsedMs + (apps === first ? 0 : apps.elapsedMs), retried_empty_result: apps !== first },
     };
   } else if (action === 'app_observe') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
     result = selected.app
       ? await cropScreenshot(
         options.workspacePath,
@@ -1669,82 +2016,164 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<strin
         options.captureMaxWidth,
         options.captureMaxHeight,
         options.includeUiTree !== false,
+        options.mouseMode === 'virtual',
       )
       : { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
   } else if (action === 'app_activate') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
-    result = selected.app ? await activateApp(selected.app, !!options.dryRun) : { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
+    result = selected.app
+      ? (options.mouseMode === 'virtual' ? bindVirtualApp(selected.app, ownerId, !!options.dryRun) : await activateApp(selected.app, !!options.dryRun))
+      : { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
   } else if (action === 'wait') {
     result = await wait(Number(options.durationMs || 1000));
   } else if (action === 'wait_for') {
     result = await waitForUi(options, ownerId);
   } else if (action === 'sequence') {
-    result = await executeSequence(options, ownerId);
+    result = options.mouseMode === 'virtual'
+      ? { ok: false, action, mouse_mode: 'virtual', error: 'Virtual mode does not run foreground scene-checked sequences. Use app_observe followed by explicit app_* actions.' }
+      : await executeSequence(options, ownerId);
   } else if (action === 'move' || action === 'click') {
     const target = resolveTarget(String(options.targetId || ''), options.workspacePath, ownerId);
     if (target?.error) {
       result = { ok: false, action, error: target.error };
+    } else if (options.mouseMode === 'virtual') {
+      const cache = observations.get(observationKey(options.workspacePath, ownerId));
+      const selected = await selectAppWindow(options.appTarget, options.windowHandle || cache?.windowHandle, true);
+      if (!selected.app) result = { ok: false, action, mouse_mode: 'virtual', error: selected.error || 'Virtual mode requires app_target or an app_observe target.', applications: selected.apps.slice(0, 20) };
+      else {
+        const point = target ? { x: target.x, y: target.y } : scopedPoint(selected.app, options.x, options.y);
+        result = 'error' in point
+          ? { ok: false, action, error: point.error, app: selected.app }
+          : await virtualMouseMoveOrClick(selected.app, ownerId, action, point.x, point.y, String(options.button || 'left'), !!options.dryRun, target?.target);
+      }
     } else {
       if (!options.dryRun) await pulseTakeoverOverlay();
       result = await moveOrClick(action, target ? target.x : Number(options.x), target ? target.y : Number(options.y), String(options.button || 'left'), !!options.dryRun, target?.target);
     }
+  } else if (action === 'drag' && options.mouseMode !== 'virtual') {
+    if (!options.dryRun) await pulseTakeoverOverlay();
+    result = await realMouseDrag(action, Number(options.startX), Number(options.startY), Number(options.endX), Number(options.endY), String(options.button || 'left'), !!options.dryRun);
+  } else if (action === 'drag' || action === 'app_drag') {
+    const virtual = options.mouseMode === 'virtual';
+    const cache = observations.get(observationKey(options.workspacePath, ownerId));
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle || (virtual && action === 'drag' ? cache?.windowHandle : undefined), virtual);
+    if (!selected.app) {
+      result = { ok: false, action, ...(virtual ? { mouse_mode: 'virtual' } : {}), error: selected.error || 'An app_target or window_handle is required for app_drag.', applications: selected.apps.slice(0, 20) };
+    } else if (![options.startX, options.startY, options.endX, options.endY].every(value => Number.isFinite(Number(value)))) {
+      result = { ok: false, action, error: 'start_x, start_y, end_x, and end_y are required pixel coordinates.' };
+    } else {
+      const start = scopedPoint(selected.app, options.startX, options.startY);
+      const end = scopedPoint(selected.app, options.endX, options.endY);
+      if (start.error || end.error) result = { ok: false, action, error: start.error || end.error, app: selected.app };
+      else if (virtual) result = await virtualMouseDrag(selected.app, ownerId, action, start.x, start.y, end.x, end.y, String(options.button || 'left'), !!options.dryRun);
+      else {
+        const activated = await activateApp(selected.app, !!options.dryRun);
+        result = activated.ok === true
+          ? await realMouseDrag(action, start.x, start.y, end.x, end.y, String(options.button || 'left'), !!options.dryRun, selected.app)
+          : { ...activated, action, app: selected.app };
+      }
+    }
   } else if (action === 'app_click') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
     if (!selected.app) result = { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
     else {
       const point = scopedPoint(selected.app, options.x, options.y);
       if (point.error) result = { ok: false, action, error: point.error, app: selected.app };
-      else {
-        await activateApp(selected.app, !!options.dryRun);
-        result = await moveOrClick('click', point.x, point.y, String(options.button || 'left'), !!options.dryRun);
+      else if (options.mouseMode === 'virtual') {
+        result = await virtualMouseMoveOrClick(selected.app, ownerId, 'click', point.x, point.y, String(options.button || 'left'), !!options.dryRun);
         result.action = action;
-        result.app = selected.app;
+      }
+      else {
+        const activated = await activateApp(selected.app, !!options.dryRun);
+        if (activated.ok !== true) result = { ...activated, action, app: selected.app };
+        else {
+          result = await moveOrClick('click', point.x, point.y, String(options.button || 'left'), !!options.dryRun);
+          result.action = action;
+          result.app = selected.app;
+        }
       }
     }
   } else if (action === 'scroll') {
     const target = resolveTarget(String(options.targetId || ''), options.workspacePath, ownerId);
     if (target?.error) {
       result = { ok: false, action, error: target.error };
+    } else if (options.mouseMode === 'virtual') {
+      const cache = observations.get(observationKey(options.workspacePath, ownerId));
+      const selected = await selectAppWindow(options.appTarget, options.windowHandle || cache?.windowHandle, true);
+      if (!selected.app) result = { ok: false, action, mouse_mode: 'virtual', error: selected.error || 'Virtual mode requires an app-scoped target.', applications: selected.apps.slice(0, 20) };
+      else {
+        const point = target ? { x: target.x, y: target.y } : scopedPoint(selected.app, options.x, options.y);
+        result = 'error' in point
+          ? { ok: false, action, error: point.error, app: selected.app }
+          : await virtualScroll(selected.app, point.x, point.y, Number(options.scrollX || 0), Number(options.scrollY || 0), !!options.dryRun);
+      }
     } else {
       if (!options.dryRun) await pulseTakeoverOverlay();
       result = await scrollAt(target ? target.x : Number(options.x), target ? target.y : Number(options.y), Number(options.scrollX || 0), Number(options.scrollY || 0), !!options.dryRun, target?.target);
     }
   } else if (action === 'app_scroll') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
     if (!selected.app) result = { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
     else {
       const point = scopedPoint(selected.app, options.x, options.y);
       if (point.error) result = { ok: false, action, error: point.error, app: selected.app };
+      else if (options.mouseMode === 'virtual') result = await virtualScroll(selected.app, point.x, point.y, Number(options.scrollX || 0), Number(options.scrollY || 0), !!options.dryRun);
       else {
-        await activateApp(selected.app, !!options.dryRun);
-        result = await scrollAt(point.x, point.y, Number(options.scrollX || 0), Number(options.scrollY || 0), !!options.dryRun);
-        result.action = action;
-        result.app = selected.app;
+        const activated = await activateApp(selected.app, !!options.dryRun);
+        if (activated.ok !== true) result = { ...activated, action, app: selected.app };
+        else {
+          result = await scrollAt(point.x, point.y, Number(options.scrollX || 0), Number(options.scrollY || 0), !!options.dryRun);
+          result.action = action;
+          result.app = selected.app;
+        }
       }
     }
   } else if (action === 'type') {
-    if (!options.dryRun) await pulseTakeoverOverlay();
-    result = await typeText(String(options.text || ''), !!options.dryRun);
+    if (options.mouseMode === 'virtual') {
+      const cache = observations.get(observationKey(options.workspacePath, ownerId));
+      const selected = await selectAppWindow(options.appTarget, options.windowHandle || cache?.windowHandle, true);
+      result = selected.app
+        ? await virtualTypeText(selected.app, ownerId, String(options.text || ''), !!options.dryRun)
+        : { ok: false, action, mouse_mode: 'virtual', error: selected.error || 'Virtual mode requires an app-scoped target.' };
+    } else {
+      if (!options.dryRun) await pulseTakeoverOverlay();
+      result = await typeText(String(options.text || ''), !!options.dryRun);
+    }
   } else if (action === 'app_type') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
     if (!selected.app) result = { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
     else {
-      await activateApp(selected.app, !!options.dryRun);
-      result = await typeText(String(options.text || ''), !!options.dryRun);
+      if (options.mouseMode === 'virtual') result = await virtualTypeText(selected.app, ownerId, String(options.text || ''), !!options.dryRun);
+      else {
+        const activated = await activateApp(selected.app, !!options.dryRun);
+        if (activated.ok !== true) result = { ...activated, action, app: selected.app };
+        else result = await typeText(String(options.text || ''), !!options.dryRun);
+      }
       result.action = action;
       result.app = selected.app;
     }
   } else if (action === 'key') {
-    if (!options.dryRun) await pulseTakeoverOverlay();
-    result = await sendKey(String(options.key || ''), !!options.dryRun);
+    if (options.mouseMode === 'virtual') {
+      const cache = observations.get(observationKey(options.workspacePath, ownerId));
+      const selected = await selectAppWindow(options.appTarget, options.windowHandle || cache?.windowHandle, true);
+      result = selected.app
+        ? await virtualSendKey(selected.app, ownerId, String(options.key || ''), !!options.dryRun)
+        : { ok: false, action, mouse_mode: 'virtual', error: selected.error || 'Virtual mode requires an app-scoped target.' };
+    } else {
+      if (!options.dryRun) await pulseTakeoverOverlay();
+      result = await sendKey(String(options.key || ''), !!options.dryRun);
+    }
   } else if (action === 'app_key') {
-    const selected = await selectAppWindow(options.appTarget, options.windowHandle);
+    const selected = await selectAppWindow(options.appTarget, options.windowHandle, options.mouseMode === 'virtual');
     if (!selected.app) result = { ok: false, action, error: selected.error, applications: selected.apps.slice(0, 20) };
     else {
-      await activateApp(selected.app, !!options.dryRun);
-      result = await sendKey(String(options.key || ''), !!options.dryRun);
+      if (options.mouseMode === 'virtual') result = await virtualSendKey(selected.app, ownerId, String(options.key || ''), !!options.dryRun);
+      else {
+        const activated = await activateApp(selected.app, !!options.dryRun);
+        if (activated.ok !== true) result = { ...activated, action, app: selected.app };
+        else result = await sendKey(String(options.key || ''), !!options.dryRun);
+      }
       result.action = action;
-      result.app = selected.app;
     }
   } else {
     result = { ok: false, action, error: `Unknown computer_use action: ${action}` };

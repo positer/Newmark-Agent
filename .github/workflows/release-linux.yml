@@ -79,6 +79,48 @@ jobs:
             release/Newmark-Agent-*.deb
             release/Newmark-Agent-*-linux-unpacked-x64.zip
 
+  build-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: DESKTOP
+    env:
+      # Compile/package proof on a native macOS runner. This is intentionally unsigned and
+      # is kept as a CI artifact, not added to the six-asset public prerelease matrix.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: DESKTOP/package-lock.json
+      - run: npm ci
+      - name: Verify bound release version
+        run: npm run release:version-check
+      - name: Build and package unsigned macOS app through dist:mac developer interface
+        run: npm run dist:mac
+      - name: Verify native macOS bundle and disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find ../release -maxdepth 4 -type f -path '*/Newmark Agent.app/Contents/MacOS/Newmark Agent' | head -n 1)"
+          test -n "$app"
+          test -x "$app"
+          dmg="$(find ../release -maxdepth 1 -type f -name 'Newmark-Agent-*.dmg' | head -n 1)"
+          test -n "$dmg"
+          hdiutil imageinfo "$dmg" >/dev/null
+          file "$app"
+          file "$dmg"
+          shasum -a 256 "$dmg" | tee ../release/Newmark-Agent-${GITHUB_REF_NAME:-local}-macOS-SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newmark-agent-macos
+          if-no-files-found: error
+          path: |
+            release/Newmark-Agent-*.dmg
+            release/Newmark-Agent-*-macOS-SHA256.txt
+
   build-android:
     runs-on: ubuntu-latest
     steps:

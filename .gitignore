@@ -85,3 +85,11 @@ Electron/
 /DESKTOP/liquid-smoke-*.png
 /android/isolated-release-*/
 /test-tmp-*/
+
+# === Retired CU-Lab research project (purged 2026-09-30) ===
+# Record: archive/20260930-001844-culab-purge/. Kept ignored so a re-created lab
+# cannot be committed by accident.
+newmark-cu-lab/
+
+# Local verification runtime extracted from the DSH installer
+/Newmark2DSH/.npm-cache/dsh030/

@@ -42,7 +42,8 @@ import { executeWorkspaceBash } from '../core/nativeBash';
 import { closeToolArgumentSchema, ToolArgumentValidatorRegistry } from '../core/toolArgumentValidator';
 import { LocalOcrEngine, LocalOcrResult } from '../core/localOcr';
 import { browserVisualFallback, registerBrowserVisualFallback } from '../core/visualTextFallback';
-import { COMPUTER_USE_LOCK_TTL_MS, ComputerUseSessionScope, defaultComputerUseSessionRegistry } from '../core/computerUseSession';
+import { COMPUTER_USE_LOCK_TTL_MS, defaultComputerUseSessionRegistry } from '../core/computerUseSession';
+import type { ComputerUseMouseMode, ComputerUseSessionScope } from '../core/computerUseSession';
 import { SearchMcpAttempt, SearchMcpPool, SearchMcpPoolResult } from '../core/searchMcpPool';
 import { FileWriteObservationGate } from '../core/fileWriteObservation';
 
@@ -261,8 +262,8 @@ function computerUseSessionScope(context: ToolExecutionContext, wsPath: string, 
   };
 }
 
-function acquireComputerUseLock(action: string, owner: string, wsPath: string, context: ToolExecutionContext = {}, dryRun = false): string | null {
-  return defaultComputerUseSessionRegistry.authorize(action, computerUseSessionScope(context, wsPath, owner), dryRun);
+function acquireComputerUseLock(action: string, owner: string, wsPath: string, context: ToolExecutionContext = {}, dryRun = false, mouseMode?: ComputerUseMouseMode): string | null {
+  return defaultComputerUseSessionRegistry.authorize(action, computerUseSessionScope(context, wsPath, owner), dryRun, mouseMode);
 }
 
 function releaseComputerUseLock(action: string, owner: string, context: ToolExecutionContext = {}, wsPath = context.workspacePath || ''): string | null {
@@ -418,14 +419,18 @@ export class ToolExecutor {
         capture_max_height: { type: 'number', minimum: 240, maximum: 2048, description: 'Maximum ephemeral screenshot height; defaults to 960. Aspect ratio is preserved and the source is never enlarged.' },
         max_chars: { type: 'number', minimum: 1000, maximum: 100000, description: 'Maximum returned semantic UI text characters.' },
       }, []),
-      t('computer_use', 'Native Windows desktop control with persistent observation/action helpers. Use observe/app_observe before acting. Set include_ui_tree=false for a fast screenshot-only observation; the default includes a bounded UI Automation tree for semantic targets. wait_for polls one visible app window for text, a target_id from the latest observation, or window availability. A match refreshes the semantic target cache; inspect the returned element before acting. For passive observe, sparse_wait_ms can wait up to 5 seconds on a coarse local pixel-change signal without a local perception model; after a signal or timeout it captures a fresh screenshot and the requested UI Automation data. This low-resolution signal can miss small or brief changes and does not prove that no change occurred. sequence may perform up to three stable low-risk move/click/scroll/wait/app_activate steps and stops when focus, window, menu, dialog, scene, or risk changes. Vision screenshots remain one-time inputs and are deleted immediately.', {
-        action: { type: 'string', enum: ['observe', 'app_list', 'app_observe', 'wait_for', 'sequence', 'takeover_start', 'takeover_stop', 'move', 'click', 'scroll', 'type', 'key', 'wait', 'app_activate', 'app_click', 'app_scroll', 'app_type', 'app_key'] },
+      t('computer_use', 'Native Windows desktop control with persistent observation/action helpers. At takeover_start, mouse_mode may be real (default) or virtual and remains fixed until takeover_stop. real uses randomized smooth 50 ms system-cursor paths and rate-limits clicks and drags to fewer than 3 per second. virtual uses app-scoped window messages without moving the system cursor or activating the target, and PrintWindow to capture an occluded window; target-app compatibility is required, minimized windows are unsupported, and a queued message is not proof of completed action. drag uses desktop screen coordinates in real mode and selected-app-relative coordinates in virtual mode; app_drag always uses coordinates relative to the selected app window and supports both modes. A drag posts/moves from start_x/start_y to end_x/end_y while holding the selected button, then releases it; virtual mode releases even when path delivery fails. In virtual mode use app_list/app_observe before app_* actions; normal observe/sequence are not supported. Use observe/app_observe before acting. Set include_ui_tree=false for a fast screenshot-only observation; the default includes a bounded UI Automation tree for semantic targets. wait_for polls a selected app window for text, a target_id from the latest observation, or window availability. A match refreshes the semantic target cache; inspect the returned element before acting. For passive observe, sparse_wait_ms can wait up to 5 seconds on a coarse local pixel-change signal without a local perception model; after a signal or timeout it captures a fresh screenshot and the requested UI Automation data. This low-resolution signal can miss small or brief changes and does not prove that no change occurred. sequence may perform up to three stable low-risk move/click/scroll/wait/app_activate steps and stops when focus, window, menu, dialog, scene, or risk changes. Vision screenshots remain one-time inputs and are deleted immediately.', {
+        action: { type: 'string', enum: ['observe', 'app_list', 'app_observe', 'wait_for', 'sequence', 'takeover_start', 'takeover_stop', 'move', 'click', 'drag', 'scroll', 'type', 'key', 'wait', 'app_activate', 'app_click', 'app_drag', 'app_scroll', 'app_type', 'app_key'] },
         capture_max_width: { type: 'number', minimum: 320, maximum: 2048, description: 'For observe/app_observe only. Maximum ephemeral screenshot width; defaults to 1280. Aspect ratio is preserved and the source is never enlarged.' },
         capture_max_height: { type: 'number', minimum: 240, maximum: 2048, description: 'For observe/app_observe only. Maximum ephemeral screenshot height; defaults to 960. Aspect ratio is preserved and the source is never enlarged.' },
         include_ui_tree: { type: 'boolean', description: 'For observe/app_observe only. Defaults to true. Set false to skip UI Automation traversal and return a screenshot-only observation; prior semantic target IDs are invalidated.' },
         sparse_wait_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'Optional for action=observe only; defaults to 0 (immediate capture). Wait this many milliseconds for a coarse 32×18 grayscale change signal with no local neural model, then capture a fresh screenshot and the UI Automation tree when include_ui_tree=true, whether signaled or timed out. Small/transient changes can be missed.' },
         x: { type: 'number' },
         y: { type: 'number' },
+        start_x: { type: 'number', description: 'Required for drag/app_drag. Drag start coordinate; drag uses desktop pixels in real mode and selected-app-relative pixels in virtual mode, while app_drag is always relative to the selected app window.' },
+        start_y: { type: 'number', description: 'Required for drag/app_drag. Drag start coordinate using the same coordinate space as start_x.' },
+        end_x: { type: 'number', description: 'Required for drag/app_drag. Drag release coordinate using the same coordinate space as start_x.' },
+        end_y: { type: 'number', description: 'Required for drag/app_drag. Drag release coordinate using the same coordinate space as start_x.' },
         target_id: { type: 'string', description: 'Stable id from the latest observe perception.objects entry. Preferred over raw coordinates when available; for wait_for it must come from the latest semantic observation.' },
         app_target: { type: 'string', description: 'Application title, process name, or process id for app-scoped observation and actions.' },
         window_handle: { type: 'string', description: 'Native window handle from app_list/app_observe for exact app-scoped actions.' },
@@ -434,8 +439,9 @@ export class ToolExecutor {
         scroll_y: { type: 'number', description: 'Vertical scroll delta for action=scroll. Positive scrolls down.' },
         button: { type: 'string', enum: ['left', 'right'] },
         text: { type: 'string', description: 'Text to type, or for wait_for a case-insensitive substring of a visible UI Automation Name or AutomationId.' },
-        key: { type: 'string' },
+        key: { type: 'string', description: 'For key/app_key, accepts human notation such as ctrl+l, ctrl+shift+a, alt+f4, or enter; existing .NET SendKeys notation such as ^s remains supported.' },
         duration_ms: { type: 'number' },
+        mouse_mode: { type: 'string', enum: ['real', 'virtual'], description: 'Optional only for takeover_start. real moves the system cursor on a 50 ms curved path and limits clicks to under 3 per second. virtual posts mouse messages to the selected app window without moving the system cursor or activating it; compatibility depends on the target app.' },
         timeout_ms: { type: 'integer', minimum: 250, maximum: 30000, description: 'For wait_for only. Polling budget in milliseconds; defaults to 5000 and is capped at 30000. A UI Automation call already in flight can add bounded completion latency.' },
         dry_run: { type: 'boolean' },
         include_raw_ui: { type: 'boolean', description: 'Debug only. Include the raw UI Automation element list; normal observation returns compact semantic objects.' },
@@ -1097,9 +1103,16 @@ export class ToolExecutor {
             });
           }
           const owner = `${computerUseOwner(context, wsPath)}:${String(context.actorId || 'root')}`;
+          const requestedMouseMode = action === 'takeover_start'
+            ? (g('mouse_mode') === 'virtual' ? 'virtual' : g('mouse_mode') === '' || g('mouse_mode') === 'real' ? 'real' : null)
+            : undefined;
+          if (action !== 'takeover_start' && Object.prototype.hasOwnProperty.call(args, 'mouse_mode')) {
+            return JSON.stringify({ ok: false, action, error: 'mouse_mode can only be set on takeover_start.' });
+          }
+          if (requestedMouseMode === null) return JSON.stringify({ ok: false, action, error: 'mouse_mode must be "real" or "virtual" and can only be selected when starting Computer Use.' });
           const lockGuard = action === 'takeover_stop'
             ? assertComputerUseLockOwner(action, owner, context, wsPath)
-            : acquireComputerUseLock(action, owner, wsPath, context, (args as Record<string, unknown>).dry_run === true);
+            : acquireComputerUseLock(action, owner, wsPath, context, (args as Record<string, unknown>).dry_run === true, requestedMouseMode as ComputerUseMouseMode | undefined);
           if (lockGuard) return lockGuard;
           if (process.env.NEWMARK_WSL_DISTRO) {
             try {
@@ -1140,6 +1153,10 @@ export class ToolExecutor {
             action,
             x: Number((args as Record<string, unknown>).x),
             y: Number((args as Record<string, unknown>).y),
+            startX: Number((args as Record<string, unknown>).start_x),
+            startY: Number((args as Record<string, unknown>).start_y),
+            endX: Number((args as Record<string, unknown>).end_x),
+            endY: Number((args as Record<string, unknown>).end_y),
             scrollX: Number((args as Record<string, unknown>).scroll_x || 0),
             scrollY: Number((args as Record<string, unknown>).scroll_y || 0),
             targetId: g('target_id'),
@@ -1149,6 +1166,7 @@ export class ToolExecutor {
             appTarget: g('app_target'),
             windowHandle: g('window_handle'),
             durationMs: Number((args as Record<string, unknown>).duration_ms || 0),
+            mouseMode: defaultComputerUseSessionRegistry.mouseMode(browserUseScope(context, wsPath).runtimeKey),
             maxChars: Number((args as Record<string, unknown>).max_chars || 30000),
             dryRun: (args as Record<string, unknown>).dry_run === true,
             workspacePath: wsPath,

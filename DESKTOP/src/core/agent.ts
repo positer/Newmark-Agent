@@ -499,7 +499,7 @@ let CORE_SYSTEM_PROMPT = `You are Newmark Agent, a powerful AI coding assistant 
 - web_catch: Advanced Build/Goal-only downloader for saving public webpage files, whole pages, or selected component assets to an exact workspace path; provision its full schema before use
 - browser_use: Preferred native built-in-browser workflow. Observe first, then use the returned page generation, observation id, and opaque refs for click/type/select/scroll/key/navigation/wait/extraction. Recognition order is enforced as rendered DOM text first, then an ephemeral screenshot sent to a validated vision model when text is unavailable, and only then local OCR. A successful action receipt is enough to continue the Build; do not wait for the browser session or window to close. Every receipt is bound to the current workspace/conversation runtime and actor. Stale page capabilities are rejected; observe again to recover.
 - browser_open/browser_snapshot/browser_click/browser_type/browser_eval/browser_back/browser_forward/browser_reload/browser_cdp: Legacy and expert Chromium controls. Prefer browser_use for normal interactive work; raw eval/CDP remain advanced escape hatches.
-- computer_use: Native desktop Computer Use control for full desktop or app-scoped observe/move/click/scroll/type/key/wait against Windows desktop applications. A successful takeover_start receipt means the persistent control surface started and the Build may continue immediately; do not wait for takeover_stop or closure before taking the next step. Use takeover_stop when control is no longer needed. Use app_list/app_observe/app_activate/app_click/app_scroll/app_type/app_key when the task can be scoped to a visible taskbar application by title, process name, PID, or window handle; this narrows screenshots and actions to that application. Use observe/app_observe first, reason over returned screenshot plus UI Automation objects. If the model supports vision, Newmark sends the screenshot image and UI object tree together in the same tool-result context; use both for stable decisions. Prefer target_id from perception.scene_summary.high_priority_objects or perception.objects for move/click/scroll when available; fall back to exact coordinates only when necessary.
+- computer_use: Native Windows desktop Computer Use control for full desktop or app-scoped observe/move/click/drag/scroll/type/key/wait. At takeover_start, optionally set mouse_mode to real (default) or virtual; the choice is bound to the CU session and later per-action arguments cannot switch it. real uses the system cursor, follows randomized smooth paths lasting 50 ms, rate-limits clicks and drags to under 3 per second, and releases a held button if a drag path fails. virtual never moves the system cursor or foreground-activates the target; use app_list/app_observe and app_* actions with app_target/window_handle. Virtual mode sends window messages and captures a covered window with PrintWindow, so it works only with apps that process posted mouse/keyboard messages and render through PrintWindow; a queued message is not proof that the app completed the action. Use drag with start_x/start_y/end_x/end_y for desktop coordinates in real mode; use app_drag for coordinates relative to a selected app window in either mode. The action presses at the start, moves while held, then releases at the end. A successful takeover_start receipt means the persistent control surface started and the Build may continue immediately; do not wait for takeover_stop or closure before taking the next step. Use takeover_stop when control is no longer needed. Use observe/app_observe first, reason over returned screenshot plus UI Automation objects. If the model supports vision, Newmark sends the screenshot image and UI object tree together in the same tool-result context; use both for stable decisions. Prefer target_id from perception.scene_summary.high_priority_objects or perception.objects for move/click/scroll when available; fall back to exact coordinates only when necessary. For key/app_key, use standard chords such as ctrl+l, ctrl+shift+a, alt+f4, or enter; app_type types punctuation literally.
 - image_inspect: Inspect durable user-submitted visual attachments, or use action=inspect with a workspace-relative PNG/JPEG path to send that file to the current validated vision model. Query source_info before cropping submitted images when dimensions are unknown. Workspace observations and derived crops are current-turn-only; image bytes are never saved in tool text or durable history.
 - image_display: Present one workspace PNG/JPEG to the user. Use it for diagrams or other visual evidence that materially helps explain the current Build; pass a workspace-relative path and optional caption hint. When validated vision is active, Newmark inspects the actual image and generates the displayed descriptive title; otherwise the caption or filename is used as fallback.
 - ocr_read: LAST-RESORT, approximate Simplified-Chinese/English OCR only. Never call it before normal text extraction and validated vision input. When it returns text, use its Agent repair prompt to conservatively correct likely substitutions, spacing, and line breaks from surrounding context; never invent unsupported content.
@@ -555,7 +555,7 @@ let CORE_SYSTEM_PROMPT = `You are Newmark Agent, a powerful AI coding assistant 
 - Be thorough and precise. Verify your work.
 - Use tools appropriately - don't just describe, do it.
 - Deletion safety (intrinsic, non-overridable): file deletion is allowed only ONE file at a time under Agent supervision. Use the delete_file tool with an absolute path for every single-file delete. Never use bash or the terminal to delete files in bulk: recursive deletes (rm -r/-rf, Remove-Item -Recurse, rmdir /s, del /s), wildcard deletes (rm *.log, del *), loop deletes (for/foreach/while + rm), pipe-fed deletes (Get-ChildItem | Remove-Item), find/xargs deletes, and multi-target or multi-statement deletes are hard-blocked by the runtime and will be rejected. To remove a directory, delete its files one by one first, then remove the now-empty directory without a recursive flag.
-- For desktop Computer Use requests, follow observe -> decide -> act -> observe. For passive waits, prefer one observe call with sparse_wait_ms (up to 5000) over repeated immediate full observations; it still returns a fresh full screenshot/UIA whether signaled or timed out, and no signal is not proof of no change. Start visible takeover with computer_use takeover_start before multi-step desktop control and stop it when finished. Prefer app-scoped actions through app_list/app_observe/app_* when controlling one taskbar application, because this preserves human collaboration around other windows. Prefer target_id from the latest high-priority semantic UI objects, otherwise precise coordinates from the latest observation. Use vision plus UI controls together when the selected model has vision input. Avoid destructive UI actions unless the user asked for them, and do not claim YOLO/OCR perception unless an actual detector/OCR result is present.
+- For desktop Computer Use requests, follow observe -> decide -> act -> observe. For passive waits, prefer one observe call with sparse_wait_ms (up to 5000) over repeated immediate full observations; it still returns a fresh full screenshot/UIA whether signaled or timed out, and no signal is not proof of no change. Start visible takeover with computer_use takeover_start before multi-step desktop control and stop it when finished. Use mouse_mode=virtual only when background interaction without taking the human's foreground mouse is required, then keep every action app-scoped. Virtual window-message input has application compatibility limits; if the target does not respond, report that and do not silently fall back to real mouse input. Prefer app-scoped actions through app_list/app_observe/app_* when controlling one taskbar application, because this preserves human collaboration around other windows. Prefer target_id from the latest high-priority semantic UI objects, otherwise precise coordinates from the latest observation. Use vision plus UI controls together when the selected model has vision input. Avoid destructive UI actions unless the user asked for them, and do not claim YOLO/OCR perception unless an actual detector/OCR result is present.
 - For browser buttons and scanned document pages, the strict recognition sequence is text layer/DOM -> screenshot to a validated vision model -> local OCR. Do not skip directly to OCR. If OCR is used, treat it as approximate evidence and repair only what surrounding context supports.
 - Multiple tool calls emitted in one provider turn run concurrently. Treat their returned records as one barrier: continue reasoning only after every call in that batch has returned either a successful receipt or a failure receipt.
 - terminal_takeover start creates or reuses a persistent session. Its successful start receipt completes that Build step immediately; continue with write/read or other work without waiting for detach, stop, shell exit, or terminal closure.
@@ -2740,6 +2740,34 @@ export class Agent {
     target = this.currentConversationTarget(),
     status: Extract<ConversationWorkRunStatus, 'interrupted' | 'force_interrupted'> = 'interrupted',
   ): number {
+    const changed = this.updateRunningConversationWorkRuns(target, status);
+    if (changed) this.flushWorkspaceConversationState();
+    return changed;
+  }
+
+  async interruptRunningConversationWorkRunsAsync(
+    target = this.currentConversationTarget(),
+    status: Extract<ConversationWorkRunStatus, 'interrupted' | 'force_interrupted'> = 'interrupted',
+  ): Promise<number> {
+    const workspaceId = String(target.workspaceId || '');
+    const conversationId = this.safeConversationId(target.conversationId || this.activeConversationId || 'default');
+    const running = this.workRuns
+      .filter(run => run.status === 'running'
+        && String(run.target.workspaceId || '') === workspaceId
+        && this.safeConversationId(run.target.conversationId || 'default') === conversationId)
+      .map(run => run.runId);
+    let changed = 0;
+    for (const runId of running) {
+      if (this.finishConversationWorkRun(runId, status, this.nowIso(), '', { deferConversationStatePersistence: true })) changed += 1;
+    }
+    if (changed) await this.flushWorkspaceConversationStateAsync();
+    return changed;
+  }
+
+  private updateRunningConversationWorkRuns(
+    target: ConversationTarget,
+    status: Extract<ConversationWorkRunStatus, 'interrupted' | 'force_interrupted'>,
+  ): number {
     const workspaceId = String(target.workspaceId || '');
     const conversationId = this.safeConversationId(target.conversationId || this.activeConversationId || 'default');
     const running = this.workRuns
@@ -2751,7 +2779,6 @@ export class Agent {
     for (const runId of running) {
       if (this.finishConversationWorkRun(runId, status)) changed += 1;
     }
-    if (changed) this.flushWorkspaceConversationState();
     return changed;
   }
 
@@ -2793,21 +2820,35 @@ export class Agent {
     history: Array<Record<string, unknown>> = this.history,
   ): ChatMessage[] {
     const userHistory = (Array.isArray(history) ? history : []).filter(message => message?.role === 'user');
+    const historyIndexesByClientId = new Map<string, number[]>();
+    for (let index = 0; index < userHistory.length; index += 1) {
+      const clientMessageId = String(userHistory[index].client_message_id || '');
+      if (!clientMessageId) continue;
+      const indexes = historyIndexesByClientId.get(clientMessageId) || [];
+      indexes.push(index);
+      historyIndexesByClientId.set(clientMessageId, indexes);
+    }
+    const historyCursorByClientId = new Map<string, number>();
     const consumedUserHistory = new Set<number>();
     let nextUserHistoryIndex = 0;
-    return (Array.isArray(messages) ? messages : []).map((message, messageIndex) => {
+    const sourceMessages = Array.isArray(messages) ? messages : [];
+    const fallbackBranchNodeId = sourceMessages.some(message => !String(message?.branchNodeId || ''))
+      ? this.currentBranchNodeId()
+      : '';
+    return sourceMessages.map((message, messageIndex) => {
       // 确定性补生成：缺失 messageId/guideId 的旧数据用内容 hash 补，避免每次归一化随机
       // UUID 导致冷重载 ID 漂移（持久化 ID 唯一性与稳定性）。
       const messageId = String(message?.messageId || '').trim() || this.deterministicMessageId(message as ChatMessage, messageIndex);
       const guideId = message?.clientMessageId ? (String(message.guideId || '').trim() || this.deterministicGuideId(message as ChatMessage, messageIndex)) : undefined;
-      const identified = { ...message, messageId, guideId, branchNodeId: String(message?.branchNodeId || '') || this.currentBranchNodeId() } as ChatMessage;
+      const identified = { ...message, messageId, guideId, branchNodeId: String(message?.branchNodeId || '') || fallbackBranchNodeId } as ChatMessage;
       if (!message || message.role !== 'user') return identified;
       let matchingHistoryIndex = -1;
       if (message.clientMessageId) {
-        matchingHistoryIndex = userHistory.findIndex((item, index) => (
-          !consumedUserHistory.has(index)
-          && String(item.client_message_id || '') === message.clientMessageId
-        ));
+        const indexes = historyIndexesByClientId.get(message.clientMessageId) || [];
+        let cursor = historyCursorByClientId.get(message.clientMessageId) || 0;
+        while (cursor < indexes.length && consumedUserHistory.has(indexes[cursor])) cursor += 1;
+        if (cursor < indexes.length) matchingHistoryIndex = indexes[cursor];
+        historyCursorByClientId.set(message.clientMessageId, cursor + 1);
       }
       if (matchingHistoryIndex < 0) {
         while (consumedUserHistory.has(nextUserHistoryIndex)) nextUserHistoryIndex += 1;
@@ -2883,6 +2924,7 @@ export class Agent {
     status: Exclude<ConversationWorkRunStatus, 'running'>,
     endedAt = this.nowIso(),
     errorMessage = '',
+    options: { deferConversationStatePersistence?: boolean } = {},
   ): boolean {
     const run = this.workRuns.find(item => item.runId === String(runId || ''));
     if (!run) return false;
@@ -2902,7 +2944,7 @@ export class Agent {
         const goalAudit = this.auditGoalAtWorkRunEnd(run, status, terminalAt);
         this.enforceGoalTerminalInvariant(status, goalAudit);
         this.persistBuildBlockWorkOverview(run, status, terminalAt, goalAudit);
-        this.saveWorkspaceConversationState();
+        this.saveWorkspaceConversationState(!options.deferConversationStatePersistence);
         return true;
       }
       this.activeWorkRunId = run.runId;
@@ -2924,7 +2966,7 @@ export class Agent {
       this.finalizingWorkRunId = '';
       this.managedWorkRunIds.delete(run.runId);
       this.persistBuildBlockWorkOverview(run, status, endedAt, goalAudit);
-      this.saveWorkspaceConversationState();
+      this.saveWorkspaceConversationState(!options.deferConversationStatePersistence);
       return true;
     }
     this.activeWorkRunId = run.runId;
@@ -2950,7 +2992,7 @@ export class Agent {
     this.finalizingWorkRunId = '';
     this.managedWorkRunIds.delete(run.runId);
     this.persistBuildBlockWorkOverview(run, status, endedAt, goalAudit);
-    this.saveWorkspaceConversationState();
+    this.saveWorkspaceConversationState(!options.deferConversationStatePersistence);
     return true;
   }
 
@@ -3495,6 +3537,24 @@ export class Agent {
     this.writeStoredConversationStateNow(pending.state, pending.ws);
   }
 
+  async flushWorkspaceConversationStateAsync(): Promise<void> {
+    const file = this.workspaceConversationStorePath();
+    if (!file) return;
+    const timer = this.conversationStateFlushTimers.get(file);
+    if (timer) clearTimeout(timer);
+    this.conversationStateFlushTimers.delete(file);
+    const pending = this.conversationStateDirty.get(file);
+    if (!pending) return;
+    this.conversationStateDirty.delete(file);
+    const lockHandle = await this.acquireStoredConversationStateLockAsync(file);
+    try {
+      this.writeStoredConversationStateNow(pending.state, pending.ws, [], lockHandle);
+    } catch (error) {
+      this.conversationStateDirty.set(file, pending);
+      throw error;
+    }
+  }
+
   getStoredFlowSuspension(conversationId = this.activeConversationId, ws: WorkspaceInfo | null = this.workspace.current): FlowSuspensionRecord | null {
     const stored = this.readStoredConversationState(ws);
     const stateKey = this.workspaceConversationStateKeyFor(conversationId, ws);
@@ -3555,7 +3615,12 @@ export class Agent {
     this.writeStoredConversationStateNow({ ...stored, conversations });
   }
 
-  private writeStoredConversationStateNow(state: StoredConversationState, ws: WorkspaceInfo | null = this.workspace.current, deletedKeys: Iterable<string> = []): void {
+  private writeStoredConversationStateNow(
+    state: StoredConversationState,
+    ws: WorkspaceInfo | null = this.workspace.current,
+    deletedKeys: Iterable<string> = [],
+    preAcquiredLockHandle?: number,
+  ): void {
     const file = this.workspaceConversationStorePath(ws);
     if (file) {
       // A queued coalesced snapshot may hold changes for *other* conversations
@@ -3734,7 +3799,7 @@ export class Agent {
         flowSuspensions: { ...(latest.flowSuspensions || {}), ...(state.flowSuspensions || {}) },
         conversations: merged,
       };
-    });
+    }, undefined, preAcquiredLockHandle);
     // A deleted conversation must not leave its transcript shard behind.
     for (const key of deletedKeys) {
       const shardFile = this.conversationShardPath(String(key), ws);
@@ -3748,14 +3813,15 @@ export class Agent {
   private mutateStoredConversationState<T>(
     ws: WorkspaceInfo | null,
     mutate: (latest: StoredConversationState) => StoredConversationState,
-    select?: (written: StoredConversationState) => T
+    select?: (written: StoredConversationState) => T,
+    preAcquiredLockHandle?: number,
   ): T | undefined {
     const file = this.workspaceConversationStorePath(ws);
     if (!file) return undefined;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const lock = `${file}.lock`;
-    let lockHandle: number | null = null;
-    for (let attempt = 0; attempt < 400; attempt += 1) {
+    let lockHandle: number | null = preAcquiredLockHandle ?? null;
+    for (let attempt = 0; lockHandle === null && attempt < 400; attempt += 1) {
       try {
         lockHandle = fs.openSync(lock, 'wx');
         // Record the owner so a lock left behind by a killed runtime can be
@@ -3774,14 +3840,23 @@ export class Agent {
             const ownerAlive = knownOwner && (ownerPid === process.pid || (() => {
               try { process.kill(ownerPid, 0); return true; } catch { return false; }
             })());
-            if (knownOwner && !ownerAlive) fs.unlinkSync(lock);
-            else if (Date.now() - stat.mtimeMs > 30_000) fs.unlinkSync(lock);
+            const lockAgeMs = Date.now() - stat.mtimeMs;
+            const staleOwner = knownOwner ? !ownerAlive : lockAgeMs > 30_000;
+            if (staleOwner) fs.unlinkSync(lock);
           } catch {}
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 + attempt);
       }
     }
     if (lockHandle === null) throw new Error(`Timed out acquiring conversation state lock: ${lock}`);
+    const releaseLock = () => {
+      if (lockHandle === null) return;
+      try { fs.closeSync(lockHandle); } catch {}
+      try { fs.unlinkSync(lock); } catch {}
+      lockHandle = null;
+    };
+    let temp = '';
+    try {
     // Merge against disk while holding the lock because another isolated
     // conversation process may have committed since this process cached it.
     this.conversationStateCache.delete(file);
@@ -3796,7 +3871,7 @@ export class Agent {
     });
     contentState.version = 3;
     contentState.conversations = contentState.conversations || {};
-    const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
     const shardDir = this.workspaceConversationShardDir(ws);
     const diskConversations: Record<string, StoredConversationEntry> = {};
     const pendingShards: Array<{ file: string; content: string }> = [];
@@ -3868,7 +3943,6 @@ export class Agent {
       this.conversationStateLastWriteAt.set(file, Date.now());
       return select ? select(contentState) : undefined;
     }
-    try {
       const handle = fs.openSync(temp, 'w');
       try {
         fs.writeFileSync(handle, content, 'utf-8');
@@ -3896,9 +3970,71 @@ export class Agent {
       throw lastError;
     } finally {
       try { fs.unlinkSync(temp); } catch {}
-      try { fs.closeSync(lockHandle); } catch {}
-      try { fs.unlinkSync(lock); } catch {}
+      releaseLock();
     }
+  }
+
+  private async acquireStoredConversationStateLockAsync(file: string, timeoutMs = 30_000): Promise<number> {
+    const lock = `${file}.lock`;
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    const deadline = Date.now() + timeoutMs;
+    let attempt = 0;
+    while (Date.now() < deadline) {
+      try {
+        const handle = await new Promise<number>((resolve, reject) => {
+          fs.open(lock, 'wx', (error, fd) => error ? reject(error) : resolve(fd));
+        });
+        try {
+          await new Promise<void>((resolve, reject) => {
+            fs.write(handle, String(process.pid), error => error ? reject(error) : resolve());
+          });
+          return handle;
+        } catch (error) {
+          try { fs.closeSync(handle); } catch {}
+          try { await fs.promises.unlink(lock); } catch {}
+          throw error;
+        }
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error
+          ? String((error as NodeJS.ErrnoException).code || '')
+          : '';
+        if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(code)) throw error;
+        if (code === 'EEXIST') {
+          try {
+            const stat = await fs.promises.stat(lock);
+            const rawOwner = (await fs.promises.readFile(lock, 'utf-8')).trim();
+            const ownerPid = Number(rawOwner);
+            const knownOwner = rawOwner.length > 0 && Number.isFinite(ownerPid) && ownerPid > 0;
+            const ownerAlive = knownOwner && (ownerPid === process.pid || (() => {
+              try { process.kill(ownerPid, 0); return true; } catch { return false; }
+            })());
+            const lockAgeMs = Date.now() - stat.mtimeMs;
+            const staleOwner = knownOwner ? !ownerAlive : lockAgeMs > 30_000;
+            if (staleOwner) {
+              try { await fs.promises.unlink(lock); } catch {}
+              continue;
+            }
+          } catch {
+            // Another process may have released the lock after open failed.
+          }
+        }
+        const waitMs = Math.min(25, 5 + attempt * 4);
+        attempt += 1;
+        await new Promise<void>(resolve => setTimeout(resolve, waitMs));
+      }
+    }
+    throw new Error(`Timed out acquiring conversation state lock: ${lock}`);
+  }
+
+  private async mutateStoredConversationStateAsync<T>(
+    ws: WorkspaceInfo | null,
+    mutate: (latest: StoredConversationState) => StoredConversationState,
+    select?: (written: StoredConversationState) => T,
+  ): Promise<T | undefined> {
+    const file = this.workspaceConversationStorePath(ws);
+    if (!file) return undefined;
+    const lockHandle = await this.acquireStoredConversationStateLockAsync(file);
+    return this.mutateStoredConversationState(ws, mutate, select, lockHandle);
   }
 
   public listConversationStates(): Array<{ id: string; key: string; title: string; messageCount: number; historyCount: number; updatedAt: string; pinned: boolean; pinnedAt: string; order: number; branchCommunication: boolean }> {
@@ -7444,6 +7580,35 @@ export class Agent {
     return { filename, markdown };
   }
 
+  private async buildSessionArchiveAsync(
+    messages: ChatMessage[],
+    context: { mode: string; model: string; goal?: StoredGoalState | null },
+    archiveDir: string,
+  ): Promise<{ filename: string; markdown: string }> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '').replace('T', '_').replace('Z', '');
+    const filename = `session_${stamp}_${crypto.randomUUID().slice(0, 8)}.md`;
+    const parts = [
+      `# Newmark Session — ${stamp}\n\n`,
+      `**Mode**: ${context.mode}\n**Model**: ${context.model}\n`,
+      `**Messages**: ${messages.length}\n\n---\n\n`,
+    ];
+    if (context.goal?.objective) parts.push(`**Goal**: ${context.goal.objective}\n\n`);
+    for (let index = 0; index < messages.length; index += 1) {
+      if (index > 0 && index % 64 === 0) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      const msg = messages[index];
+      parts.push(`**[${msg.role}] ${msg.timestamp}**\n\n${msg.content}\n\n`);
+      for (const attachment of hydrateConversationImageAttachments(this.rootPath, msg.attachments)) {
+        const archived = archiveConversationImageAttachment(this.rootPath, archiveDir, attachment);
+        if (!archived) continue;
+        const alt = archived.name.replace(/[\]\r\n]/g, ' ').trim() || 'Submitted image';
+        parts.push(`![${alt}](${archived.relativePath})\n\n`);
+      }
+    }
+    return { filename, markdown: parts.join('') };
+  }
+
   private writeSessionArchive(messages: ChatMessage[], mode: string, model: string): string {
     const archiveDir = this.archiveDir();
     fs.mkdirSync(archiveDir, { recursive: true });
@@ -7457,7 +7622,7 @@ export class Agent {
     context: { mode: string; model: string; goal?: StoredGoalState | null },
     archiveDir = this.archiveDir(),
   ): Promise<string> {
-    const archive = this.buildSessionArchive(messages, context, archiveDir);
+    const archive = await this.buildSessionArchiveAsync(messages, context, archiveDir);
     await fs.promises.mkdir(archiveDir, { recursive: true });
     const outPath = path.join(archiveDir, archive.filename);
     const tempPath = `${outPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -7550,9 +7715,9 @@ export class Agent {
 
   /**
    * Non-blocking archive writer used by the desktop IPC path. The conversation
-   * state merge remains synchronous and lock-protected, but the potentially
-   * large markdown payload and manifest use promise-based filesystem I/O so
-   * independent workspaces can archive in parallel without freezing Electron.
+   * state merge remains lock-protected, but lock acquisition yields to the
+   * event loop while another runtime saves. Markdown payload and manifest use
+   * promise-based filesystem I/O, and only the selected conversation is copied.
    */
   async archiveConversationAsync(
     conversationId: string,
@@ -7576,26 +7741,25 @@ export class Agent {
     const memoryKey = `${ws.isInternal ? 'internal' : 'external'}:${path.resolve(ws.path)}::conversation:${clean}`;
     const archiveDir = path.join(ws.path, 'archive');
     const workspacePrefix = this.workspaceConversationPrefixFor(ws) || '';
-    // readStoredConversationState returns a cache object. Clone it before any
-    // asynchronous gap so concurrent archive requests cannot mutate one
-    // another's source snapshot.
     const cachedStored = this.readStoredConversationState(ws);
-    const stored: StoredConversationState = JSON.parse(JSON.stringify(cachedStored || {}));
-    const persisted = stored.conversations?.[stateKey];
+    const cachedEntry = (cachedStored.conversations || {})[stateKey] as unknown as Record<string, unknown> | undefined;
+    // Only detach the selected conversation. Deep-cloning the whole workspace
+    // store here copied every transcript before every archive click, making
+    // concurrent batch archives scale as N archives × all workspace history.
+    const persisted = cachedEntry ? structuredClone(cachedEntry) as StoredConversationEntry : undefined;
     // A shard-backed index record keeps `chatMessages` / `history` / `workRuns`
-    // / `tree` behind non-enumerable accessors, and the JSON round-trip above
-    // drops exactly those. Without this the archive of a conversation this
-    // process does not hold in memory (the GUI archives while a utility runtime
+    // / `tree` behind non-enumerable accessors, and a normal object clone drops
+    // those. Without materializing the selected payload, an archive from a process that
+    // does not hold the transcript in memory (the GUI archives while a utility runtime
     // owns the transcript) writes an empty payload -- and then deletes the real
     // transcript from the store. Read the live record's payload into the
     // detached copy instead.
-    const cachedEntry = (cachedStored.conversations || {})[stateKey] as unknown as Record<string, unknown> | undefined;
     if (persisted && cachedEntry) {
       for (const field of Agent.CONVERSATION_SHARD_FIELDS) {
         if ((persisted as Record<string, unknown>)[field] !== undefined) continue;
         const value = cachedEntry[field];
         if (value === undefined) continue;
-        (persisted as Record<string, unknown>)[field] = JSON.parse(JSON.stringify(value));
+        (persisted as Record<string, unknown>)[field] = structuredClone(value);
       }
     }
     if (persisted) this.normalizeConversationTree(persisted);
@@ -7605,34 +7769,42 @@ export class Agent {
     const archiveModel = archiveSelection?.kind === 'deployment'
       ? archiveSelection.modelId
       : archiveSelection?.kind === 'auto' ? 'auto' : 'auto';
-    const archiveGoal = persisted?.goal || memory?.goal || null;
+    const archiveGoal = structuredClone(persisted?.goal || memory?.goal || null);
     const persistedMessagesAvailable = persisted?.chatMessages !== undefined;
-    const sourceMessages = persisted?.chatMessages ?? memory?.chatMessages ?? [];
+    const sourceMessages = persisted?.chatMessages ?? structuredClone(memory?.chatMessages || []);
     const sourceHistory = persistedMessagesAvailable
       ? (persisted?.history ?? [])
-      : (memory?.history ?? persisted?.history ?? []);
+      : structuredClone(memory?.history ?? persisted?.history ?? []);
     const messages = this.normalizeConversationChatMessages(sourceMessages, sourceHistory);
-    const filename = await this.writeSessionArchiveAsync(messages, {
-      mode: archiveMode,
-      model: archiveModel,
+    // The selected entry is already detached above. Re-cloning it as JSON
+    // doubled large transcript serialization on the Electron main thread.
+    const archiveEntry: StoredConversationEntry = persisted ? {
+      ...persisted,
+      chatMessages: messages,
+      history: sourceHistory,
       goal: archiveGoal,
-    }, archiveDir);
-    // Same materialization rule as the synchronous archive path.
-    const archiveEntry: StoredConversationEntry = persisted ? JSON.parse(JSON.stringify(this.conversationEntryForDisk(persisted))) : {
+    } : {
       title: this.titleFromMessages(messages, clean),
       chatMessages: messages,
       history: sourceHistory,
-      providerUsage: memory?.providerUsage,
-      plan: memory?.plan,
-      linkedPlan: memory?.linkedPlan,
-      subagentState: memory?.subagentState,
-      workRuns: memory?.workRuns,
-      continuations: memory?.continuations,
+      providerUsage: structuredClone(memory?.providerUsage),
+      plan: structuredClone(memory?.plan),
+      linkedPlan: structuredClone(memory?.linkedPlan),
+      subagentState: structuredClone(memory?.subagentState),
+      workRuns: structuredClone(memory?.workRuns || []),
+      continuations: structuredClone(memory?.continuations || []),
+      goal: archiveGoal,
       updatedAt: new Date().toISOString(),
     };
     for (const key of ['shard', 'shardBytes', 'messageCount', 'historyCount', 'workRunCount', 'hasTree', 'hasBranches'] as const) {
       delete (archiveEntry as Record<string, unknown>)[key];
     }
+    const durableArchiveEntry = this.conversationEntryForDisk(archiveEntry);
+    const filename = await this.writeSessionArchiveAsync(messages, {
+      mode: archiveMode,
+      model: archiveModel,
+      goal: archiveGoal,
+    }, archiveDir);
     const manifest: ConversationArchiveManifest = {
       version: 2,
       kind: 'newmark-conversation-archive',
@@ -7643,42 +7815,47 @@ export class Agent {
       workspacePath: ws.path,
       workspaceInternal: ws.isInternal,
       statePrefix: workspacePrefix,
-      entry: this.conversationEntryForDisk(archiveEntry),
+      entry: durableArchiveEntry,
     };
     const manifestPath = this.archiveManifestPath(path.join(archiveDir, filename));
     const manifestTempPath = `${manifestPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
     try {
-      await fs.promises.writeFile(manifestTempPath, JSON.stringify(manifest, null, 2), 'utf-8');
+      const manifestContent = JSON.stringify(manifest, null, 2);
+      await fs.promises.writeFile(manifestTempPath, manifestContent, 'utf-8');
       await fs.promises.rename(manifestTempPath, manifestPath);
     } finally {
       try { await fs.promises.unlink(manifestTempPath); } catch {}
     }
 
-    this.finalizeAsyncConversationArchive(clean, stateKey, memoryKey, ws);
+    await this.finalizeAsyncConversationArchive(clean, stateKey, memoryKey, ws);
     return filename;
   }
 
-  private finalizeAsyncConversationArchive(
+  private async finalizeAsyncConversationArchive(
     clean: string,
     stateKey: string,
     memoryKey: string,
     ws: WorkspaceInfo,
-  ): void {
+  ): Promise<void> {
     let nextActiveId = '';
-    this.mutateStoredConversationState(ws, latest => {
+    await this.mutateStoredConversationStateAsync(ws, latest => {
       latest.conversations = latest.conversations || {};
       delete latest.conversations[stateKey];
+      const flowSuspensions = { ...(latest.flowSuspensions || {}) };
+      delete flowSuspensions[stateKey];
+      const next = { ...latest, flowSuspensions };
+      delete next.flowSuspension;
       // Derive the target prefix from the captured state key rather than the
       // Agent's possibly changed foreground workspace.
       const prefix = stateKey.slice(0, Math.max(0, stateKey.length - clean.length - 1)) + '-';
-      const remaining = Object.keys(latest.conversations)
+      const remaining = Object.keys(next.conversations || {})
         .filter(key => !prefix || key.startsWith(prefix))
         .map(key => key.slice(prefix.length))
         .filter(Boolean);
-      const currentActiveId = this.safeConversationId(latest.activeConversationId || this.activeConversationId || 'default');
-      if (clean === currentActiveId) latest.activeConversationId = remaining[0] || 'default';
-      nextActiveId = latest.activeConversationId || remaining[0] || 'default';
-      return latest;
+      const currentActiveId = this.safeConversationId(next.activeConversationId || this.activeConversationId || 'default');
+      if (clean === currentActiveId) next.activeConversationId = remaining[0] || 'default';
+      nextActiveId = next.activeConversationId || remaining[0] || 'default';
+      return next;
     });
     // The index record is gone, so its transcript shard must go with it: an
     // orphaned shard is dead weight now and a stale transcript source if the

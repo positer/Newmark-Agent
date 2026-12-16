@@ -275,12 +275,20 @@ function newestArchive(workspaceDir) {
   const mock = await startMockServer();
   writeConfig(root, mock.port);
   const port = Number(process.env.NEWMARK_ARCHRUN_PORT || 49492);
-  const child = spawn(require('electron'), [
-    '.', `--remote-debugging-port=${port}`, '--allow-multiple-instances', '--no-sandbox', '--root', root
-  ], { cwd: desktopRoot, stdio: 'ignore', windowsHide: true });
+  const targetExecutable = String(process.env.NEWMARK_ARCHRUN_EXECUTABLE || '').trim();
+  const appArgs = [
+    ...(targetExecutable ? [] : ['.']),
+    `--remote-debugging-port=${port}`, '--allow-multiple-instances', '--no-sandbox', '--root', root
+  ];
+  const child = spawn(targetExecutable || require('electron'), appArgs, {
+    cwd: targetExecutable ? path.dirname(targetExecutable) : desktopRoot,
+    stdio: 'ignore',
+    windowsHide: true
+  });
 
   const report = {
     marker: MARKER, deadlineMs: ARCHIVE_DEADLINE_MS, resurrectionWindowMs: RESURRECTION_WINDOW_MS,
+    runtimeTarget: targetExecutable || 'development Electron',
     checks: [], failures: [], steps: {}, mockRequests: mock.requests
   };
   const check = (ok, message, detail) => {

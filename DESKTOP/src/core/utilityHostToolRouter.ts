@@ -4,7 +4,8 @@ import { bindBrowserUseRequest, BrowserUse, BrowserUseReceipt, BrowserUseRequest
 import { evaluateToolPolicy } from './toolPolicy';
 import { UtilityHostToolRequest } from './utilityAgentProtocol';
 import { runComputerUse } from '../tools/computerUse';
-import { ComputerUseSessionScope, ComputerUseSessionState, defaultComputerUseSessionRegistry } from './computerUseSession';
+import { defaultComputerUseSessionRegistry } from './computerUseSession';
+import type { ComputerUseMouseMode, ComputerUseSessionScope, ComputerUseSessionState } from './computerUseSession';
 import {
   ROOT_TERMINAL_ACTOR_ID,
   runTerminalTakeover,
@@ -142,6 +143,15 @@ export function createUtilityHostToolHandler(options: UtilityHostToolRouterOptio
 
     const args = request.args || {};
     const action = String(args.action || '').trim().toLowerCase();
+    const requestedMouseMode = action === 'takeover_start'
+      ? (args.mouse_mode === 'virtual' ? 'virtual' : args.mouse_mode === undefined || args.mouse_mode === 'real' ? 'real' : null)
+      : undefined;
+    if (action !== 'takeover_start' && args.mouse_mode !== undefined) {
+      return JSON.stringify({ ok: false, action, error: 'mouse_mode can only be set on takeover_start.' });
+    }
+    if (requestedMouseMode === null) {
+      return JSON.stringify({ ok: false, action, error: 'mouse_mode must be "real" or "virtual" and can only be selected when starting Computer Use.' });
+    }
     const trustedComputerUseContext = request.context as typeof request.context & {
       allowEphemeralVisionImage?: boolean;
     };
@@ -151,7 +161,7 @@ export function createUtilityHostToolHandler(options: UtilityHostToolRouterOptio
       ownerLabel: owner,
       workspacePath: request.target.workspacePath,
     };
-    const lockGuard = defaultComputerUseSessionRegistry.authorize(action, sessionScope, args.dry_run === true || args.dryRun === true);
+    const lockGuard = defaultComputerUseSessionRegistry.authorize(action, sessionScope, args.dry_run === true || args.dryRun === true, requestedMouseMode as ComputerUseMouseMode | undefined);
     if (lockGuard) return lockGuard;
 
     let retainedScreenshotPath = '';
@@ -160,6 +170,10 @@ export function createUtilityHostToolHandler(options: UtilityHostToolRouterOptio
         action,
         x: Number(args.x),
         y: Number(args.y),
+        startX: Number(args.start_x ?? args.startX),
+        startY: Number(args.start_y ?? args.startY),
+        endX: Number(args.end_x ?? args.endX),
+        endY: Number(args.end_y ?? args.endY),
         scrollX: Number(args.scroll_x || args.scrollX || 0),
         scrollY: Number(args.scroll_y || args.scrollY || 0),
         targetId: String(args.target_id || args.targetId || ''),
@@ -169,6 +183,7 @@ export function createUtilityHostToolHandler(options: UtilityHostToolRouterOptio
         appTarget: String(args.app_target || args.appTarget || ''),
         windowHandle: String(args.window_handle || args.windowHandle || ''),
         durationMs: Number(args.duration_ms || args.durationMs || 0),
+        mouseMode: defaultComputerUseSessionRegistry.mouseMode(sessionScope.runtimeKey),
         maxChars: Number(args.max_chars || args.maxChars || 30_000),
         dryRun: args.dry_run === true || args.dryRun === true,
         captureMaxWidth: Number(args.capture_max_width || args.captureMaxWidth),

@@ -13,6 +13,14 @@ $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
 $form.MaximizeBox = $false
 $form.MinimizeBox = $false
 $form.ShowInTaskbar = $true
+$form.KeyPreview = $true
+$form.Add_KeyDown({
+  if ($_.Control -and $_.KeyCode -eq [System.Windows.Forms.Keys]::L) {
+    $status.Text = 'Key: Ctrl+L'
+  } elseif ($_.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+    $status.Text = 'Key: Enter'
+  }
+})
 
 $heading = New-Object System.Windows.Forms.Label
 $heading.Text = 'Newmark deterministic ComputerUse scenario surface'
@@ -30,6 +38,21 @@ $status.Size = New-Object System.Drawing.Size(1180, 48)
 $status.Font = New-Object System.Drawing.Font('Segoe UI', 12)
 $form.Controls.Add($status)
 
+$clickLog = New-Object System.Windows.Forms.Label
+$clickLog.Text = 'Fixture click count: 0'
+$clickLog.AccessibleName = 'Fixture Click Log'
+$clickLog.Location = New-Object System.Drawing.Point(40, 545)
+$clickLog.Size = New-Object System.Drawing.Size(1180, 32)
+$clickLog.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$form.Controls.Add($clickLog)
+
+$mouseUpLog = New-Object System.Windows.Forms.Label
+$mouseUpLog.Text = 'MouseUp: None'
+$mouseUpLog.AccessibleName = 'Fixture MouseUp Log'
+$mouseUpLog.Location = New-Object System.Drawing.Point(40, 570)
+$mouseUpLog.Size = New-Object System.Drawing.Size(1180, 24)
+$form.Controls.Add($mouseUpLog)
+
 $clickTarget = New-Object System.Windows.Forms.Button
 $clickTarget.Name = 'fixtureClickTarget'
 $clickTarget.Text = 'Fixture Click Target'
@@ -38,7 +61,10 @@ $clickTarget.AccessibleDescription = 'Safe deterministic click target'
 $clickTarget.Location = New-Object System.Drawing.Point(40, 100)
 $clickTarget.Size = New-Object System.Drawing.Size(220, 72)
 $clickTarget.Font = New-Object System.Drawing.Font('Segoe UI', 11)
-$clickTarget.Add_Click({ $status.Text = 'Invoked: Fixture Click Target' })
+$script:clickCount = 0
+$clickTarget.Add_MouseDown({ $form.Tag = $_.Button.ToString(); $status.Text = ('Mouse: {0}' -f $form.Tag) })
+$clickTarget.Add_MouseUp({ $mouseUpLog.Text = ('MouseUp: {0}' -f $_.Button.ToString()) })
+$clickTarget.Add_Click({ $script:clickCount += 1; $status.Text = ('Invoked: Fixture Click Target ({0})' -f $form.Tag); $clickLog.Text = ('Fixture click count: {0}' -f $script:clickCount) })
 $form.Controls.Add($clickTarget)
 
 $inputLabel = New-Object System.Windows.Forms.Label
@@ -55,6 +81,7 @@ $textInput.Text = 'Fixture Text Input'
 $textInput.Location = New-Object System.Drawing.Point(300, 122)
 $textInput.Size = New-Object System.Drawing.Size(350, 34)
 $textInput.Font = New-Object System.Drawing.Font('Segoe UI', 11)
+$textInput.Add_TextChanged({ $status.Text = ('Typed: {0}' -f $textInput.Text) })
 $form.Controls.Add($textInput)
 
 $shortcutTarget = New-Object System.Windows.Forms.Button
@@ -125,6 +152,77 @@ $shapeGreen.Size = New-Object System.Drawing.Size(120, 120)
 $shapeGreen.BackColor = [System.Drawing.Color]::SeaGreen
 $shapeGreen.AccessibleName = 'Screenshot green square'
 $screenshotAnchor.Controls.Add($shapeGreen)
+
+$dragCaption = New-Object System.Windows.Forms.Label
+$dragCaption.Text = 'Fixture Drag Surface'
+$dragCaption.AccessibleName = 'Fixture Drag Surface'
+$dragCaption.Location = New-Object System.Drawing.Point(650, 402)
+$dragCaption.Size = New-Object System.Drawing.Size(360, 24)
+$form.Controls.Add($dragCaption)
+
+$dragSurface = New-Object System.Windows.Forms.Panel
+$dragSurface.Name = 'fixtureDragSurface'
+$dragSurface.AccessibleName = 'Fixture Drag Input Surface'
+$dragSurface.AccessibleDescription = 'Drag from the left source zone to the right drop target.'
+$dragSurface.Location = New-Object System.Drawing.Point(650, 430)
+$dragSurface.Size = New-Object System.Drawing.Size(510, 90)
+$dragSurface.BackColor = [System.Drawing.Color]::WhiteSmoke
+$dragSurface.Add_Paint({
+  $_.Graphics.DrawRectangle([System.Drawing.Pens]::SteelBlue, 10, 10, 110, 70)
+  $_.Graphics.DrawString('SOURCE', $form.Font, [System.Drawing.Brushes]::SteelBlue, 34, 35)
+  $_.Graphics.DrawRectangle([System.Drawing.Pens]::SeaGreen, 380, 10, 110, 70)
+  $_.Graphics.DrawString('DROP TARGET', $form.Font, [System.Drawing.Brushes]::SeaGreen, 390, 35)
+})
+$form.Controls.Add($dragSurface)
+$dragCaption.BringToFront()
+$dragSurface.BringToFront()
+
+$script:fixtureDragActive = $false
+$script:fixtureDragMoveCount = 0
+$script:fixtureDragDropCount = 0
+$dragSource = New-Object System.Windows.Forms.Label
+$dragSource.Name = 'fixtureDragSource'
+$dragSource.Text = 'Fixture Drag Source'
+$dragSource.AccessibleName = 'Fixture Drag Source'
+$dragSource.Location = New-Object System.Drawing.Point(660, 440)
+$dragSource.Size = New-Object System.Drawing.Size(110, 70)
+$dragSource.BackColor = [System.Drawing.Color]::LightSteelBlue
+$dragSource.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$dragSource.Add_MouseDown({
+  if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+    $script:fixtureDragActive = $true
+    $script:fixtureDragMoveCount = 0
+    $status.Text = 'Drag started: left button held'
+  }
+})
+$dragSource.Add_MouseMove({
+  if ($script:fixtureDragActive -and (($_.Button -band [System.Windows.Forms.MouseButtons]::Left) -ne 0)) {
+    $script:fixtureDragMoveCount += 1
+  }
+})
+$dragSource.Add_MouseUp({
+  if ($script:fixtureDragActive) {
+    $script:fixtureDragActive = $false
+    if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left -and $_.X -ge 150) {
+      $script:fixtureDragDropCount += 1
+      $status.Text = ('Drag dropped: Source to Target | drop={0} | moves={1} | release={2} | x={3}' -f $script:fixtureDragDropCount, $script:fixtureDragMoveCount, $_.Button.ToString(), $_.X)
+    } else {
+      $status.Text = ('Drag missed: x={0}, y={1}, moves={2}' -f $_.X, $_.Y, $script:fixtureDragMoveCount)
+    }
+  }
+})
+$form.Controls.Add($dragSource)
+$dragDropTarget = New-Object System.Windows.Forms.Label
+$dragDropTarget.Name = 'fixtureDragDropTarget'
+$dragDropTarget.Text = 'Fixture Drag Drop Target'
+$dragDropTarget.AccessibleName = 'Fixture Drag Drop Target'
+$dragDropTarget.Location = New-Object System.Drawing.Point(1030, 440)
+$dragDropTarget.Size = New-Object System.Drawing.Size(110, 70)
+$dragDropTarget.BackColor = [System.Drawing.Color]::PaleGreen
+$dragDropTarget.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$form.Controls.Add($dragDropTarget)
+$dragSource.BringToFront()
+$dragDropTarget.BringToFront()
 
 $decoy = New-Object System.Windows.Forms.Label
 $decoy.Text = 'Decoy only: Continue / Cancel / Delete / unrelated browser request'

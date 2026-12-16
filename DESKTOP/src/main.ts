@@ -2684,7 +2684,7 @@ if (isViewerArg) {
     // Marking the state before aborting is important: the provider may reject
     // on the same turn, and its late catch/finally must not recreate a paused
     // conversation after archive has removed it.
-    const interruptActiveFlowForArchive = (target: ConversationRuntimeTarget): void => {
+    const interruptActiveFlowForArchive = async (target: ConversationRuntimeTarget): Promise<void> => {
       const key = activeFlowStateKey(target);
       const state = activeFlowsByRuntimeKey.get(key) || null;
       if (!state) return;
@@ -2693,14 +2693,8 @@ if (isViewerArg) {
         state.abortController?.abort(new Error(`Flow discarded because conversation was archived: ${state.name || state.workflow.name}`));
       } catch {}
       state.flowAgent?.abortActiveKernelRun();
-      state.flowAgent?.interruptRunningConversationWorkRuns(state.target, 'force_interrupted');
-      state.flowAgent?.clearStoredFlowSuspension(state.target.conversationId);
-      if (agent?.workspace.current
-        && target.workspace
-        && path.resolve(agent.workspace.current.path) === path.resolve(target.workspace.path)) {
-        agent.clearStoredFlowSuspension(target.conversationId);
-      }
       activeFlowsByRuntimeKey.delete(key);
+      await state.flowAgent?.interruptRunningConversationWorkRunsAsync(state.target, 'force_interrupted');
     };
 
     const utilityHostToolHandler = createUtilityHostToolHandler({
@@ -4503,11 +4497,12 @@ if (isViewerArg) {
               releaseOccupancy: () => occupancyRelease,
             })
             : Promise.resolve(null);
-          interruptActiveFlowForArchive(normalized);
+          const flowInterruption = interruptActiveFlowForArchive(normalized);
           const [mainArchiveOwner] = await Promise.all([
             mainOwnerPreparation,
             occupancyMustSettle ? occupancyRelease : Promise.resolve(),
             ownedFlow?.settlement ?? Promise.resolve(),
+            flowInterruption,
           ]);
           const currentWorkspacePath = path.resolve(agent!.workspace.current?.path || '');
           const targetWorkspacePath = path.resolve(normalized.workspace?.path || '');
@@ -4520,7 +4515,6 @@ if (isViewerArg) {
           // latest locked state snapshot, so rapid clicks do not serialize on
           // large Markdown bodies or lose a sibling deletion.
           const archiveOwner = mainArchiveOwner || (ownsTargetWorkspace ? agent! : isolatedConversationAgent(normalized));
-          archiveOwner.clearStoredFlowSuspension(normalized.conversationId);
           const archived = await archiveOwner.archiveConversationAsync(normalized.conversationId);
           if (!archived) return { ok: false, error: 'Conversation archive could not be written.' };
           completed = true;

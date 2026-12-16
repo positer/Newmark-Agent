@@ -210,3 +210,9 @@ Newmark2DSH 分层桌面操作的纯云响应发版目标为每次正确点击�
 ## 2026-12-16 · NewMate 跨轮 agent-loop 连续上下文
 
 NewMate 此前只把用户可见的输入、中间回复与最终答复存入时间线；自己的工具调用、结果、失败/中断过程只在运行中的内存快照里，下一轮看不到。现新增有界的本机 `loopTraces`：每轮真实的思考节选、工具调用与结果、失败/中断状态随轮次落盘，下一轮以 `role:"assistant", kind:"agent-loop"` 按时间顺序注入「近期对话」并标注不是用户输入；记忆扫掠也会摘要这些动作，旧 epoch 的 trace 不重复注入。成功的纯文本回合不重复存，失败/中断即使没有最终答复也保留过程。[排查、实现与验证](Newmark2DSH/archive/20261216-2350-agentloop-context/report.md) 已打包 `newmark2dsh-0.3.120-loopctx-308416A68D.tgz` 安装并托管重启；真实运行态回归：第一轮只回复 `REG_OK` 但内部调用了一次 `computer_use_fast windows`，第二轮禁止用工具仍准确答出工具名、参数与 `status:"listed"`。
+
+## 2026-12-17 · Newmark Agent dev-0.6.9 跨平台发布
+
+Desktop 0.6.9 合并了更强的 Windows 原生 Computer Use 虚拟输入/捕获通路和大工作区异步归档响应性改进；Android/桌面/锁文件版本已绑定为 0.6.9。发布工作流新增原生 macOS 构建任务，复用确定性开发接口 `npm run dist:mac`（显式 `--publish never`）在 GitHub 的 `macos-15` arm64 runner 上编译并打包未签名 DMG，作为 `newmark-agent-macos` CI 产物，不混入六个公开预发布资产。
+
+Windows 本机干净 `npm ci`、`npm run build`、版本门禁与 Newmark2DSH 专项门禁通过；WSL2 Ubuntu 上 X11 实机夹具修复了像素标架副本的附件校验路径后 8/8 通过；托管 Windows、Linux、Android 构建通过。本机 `test:full-release` 的 .NET helper 加载受工作站路径远程程序集策略阻挡，发布说明如实记录，不冒充完整通过。最终提交/标签、GitHub Actions 运行与 npm `latest` 监测结果见 [发布记录](Newmark2DSH/archive/20261217-0100-release-069/report.md)。

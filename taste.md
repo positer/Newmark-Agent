@@ -1,5 +1,12 @@
 # Newmark Agent Project Taste
 
+## 2026-12-17 · 跨平台发布要分开“编译成功”“产物上传成功”“整套绿”
+
+- `electron-builder` 在 CI 环境会自动尝试发布；本地/验证脚本必须显式 `--publish never`，否则即使 DMG 已生成也会因缺 GH_TOKEN 假装打包失败。
+- `macos-latest` 迁移到新版时可能长期排队；验证矩阵应 pin 已知 GA label。macOS 应用可执行文件在 `release/mac-*/Newmark Agent.app/Contents/MacOS/`，find 深度要覆盖到文件。
+- Linux 捕获校验必须允许同目录的安全派生副本（annotated grid UUID），否则公开图片附件静默变 metadata_only，只有真实 Linux 实测能发现。
+- 环境故障要分清：本机 TEMP 的 esbuild 写入拒绝可换本地 temp，工作区路径被 .NET 视作远程程序集导致 `runtimeIsolationVerify` 失败则不能宣称 full-release 全过；托管 runner 的构建证据单独列出。
+
 ## 2026-12-12 · DSH 执行主机与版本核验
 
 只给不依赖目标机器的操作声明 `host: 'independent'`，按工具逐个确认。桌面输入、文件发送、外部调用和重启保留本机限制。用原生注册表同时验证能执行与应拒绝的路径。记录安装器签名、独立 CLI 版本、默认 CLI 版本、插件磁盘版本与进程加载状态。隔离目录测试、跳过桌面输入和活体测试各自单列。

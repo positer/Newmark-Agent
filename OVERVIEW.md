@@ -1,5 +1,10 @@
 # Newmark Agent Overview
 
+## 2026-12-17 · dev-0.6.9 跨平台发布与 CI
+
+- Desktop/Android/VERSION 绑定 0.6.9；发布工作流新增 `build-macos`（`macos-15` arm64），通过 `dist:mac --publish never` 编译/打包未签名 DMG，仅作 CI 产物。
+- 补齐 Linux 像素标架附件校验（`grid-<uuid>.png` 限定在 uid 私有捕获目录）；Windows/Linux 专项与 GitHub 平台门禁见 [发布报告](Newmark2DSH/archive/20261217-0100-release-069/report.md)。
+
 ## 2026-12-12 · DSH 0.3.0-alpha.1 / Newmark2DSH 0.3.117
 
 [组件与测试清单](Newmark2DSH/OVERVIEW.md)记录五个组件的执行主机适配。Newmark2DSH/dist/ 保存本机独立运行时及插件包，脚本和归档分别位于 scripts/ 与 archive/。[操作记录](Newmark2DSH/archive/20261212-1858-dsh030/report.md)区分独立运行时、默认安装与已加载进程。

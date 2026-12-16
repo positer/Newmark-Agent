@@ -6,7 +6,7 @@
 
 - Native desktop Computer Use on Windows gains a persistent app-scoped virtual input path: posted mouse/keyboard messages can address the selected window without moving the physical cursor, with explicit receipts for coordinates, applied state, and dry runs. Real-desktop mouse clicks are paced by a minimum interval, and observation/capture helpers cover window-local and occluded targets more reliably.
 - Conversation archiving is responsive again on large workspaces. State persistence yields to the event loop while waiting for another runtime's lock, Markdown payload and manifest writes use asynchronous I/O, and archiving detaches/copies only the selected conversation instead of serializing the whole workspace history on the Electron main thread.
-- The release workflow now includes a native macOS build job that runs the same `dist:mac` developer interface used locally. It compiles TypeScript/runtime bundles, packages an unsigned app and DMG on GitHub's macOS 15 arm64 runner, verifies the bundle and disk image, and uploads them as the `newmark-agent-macos` workflow artifact.
+- The release workflow now includes a native macOS build job that runs the same `dist:mac` developer interface used locally. It invokes the same deterministic `dist:mac` developer interface (`--publish never`), compiling TypeScript/runtime bundles and packaging an unsigned app and DMG on GitHub's macOS 15 arm64 runner, verifies the bundle and disk image, and uploads them as the `newmark-agent-macos` workflow artifact.
 
 ### Platform packages
 

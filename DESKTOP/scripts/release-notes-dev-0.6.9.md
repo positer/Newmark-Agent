@@ -19,7 +19,7 @@
 
 ### Validation
 
-- Windows: clean `npm ci`, `npm run build`, `npm run release:version-check`, and `npm run test:full-release`.
+- Windows: clean `npm ci`, `npm run build`, and `npm run release:version-check` passed locally; hosted `windows-latest` produced and uploaded the 0.6.9 MSI and portable ZIP. Local desktop/provider/subagent release gates ran; the full-release orchestrator stopped at `runtimeIsolationVerify` because this workstation's workspace path is treated as a remote assembly location by .NET Framework (the same freshly built helper loads from a plain local temp path), so this notes file does not claim a complete local `test:full-release` pass.
 - Linux: cross-platform Newmark2DSH gates and live X11 fast Computer Use fixture validated under WSL Ubuntu; the GitHub release workflow rebuilds the Electron desktop packages natively on Ubuntu.
 - macOS: native compilation and unsigned packaging are verified by the `build-macos` job in the platform release workflow; the job is also available through workflow_dispatch.
 - Release tags are bound to the VERSION/package/Android version by `release:version-check`; npm publication uses trusted publishing from the tag workflow.
@@ -49,7 +49,7 @@
 
 ### 验证
 
-- Windows：干净 `npm ci`、`npm run build`、`npm run release:version-check` 与 `npm run test:full-release`。
+- Windows：本机干净 `npm ci`、`npm run build` 与 `npm run release:version-check` 通过；GitHub 托管的 `windows-latest` 原生生成并上传 0.6.9 MSI 与便携 ZIP。本机已运行桌面、provider、subagent 等多段发布门禁，但完整 `test:full-release` 编排在 `runtimeIsolationVerify` 停下：此工作站路径被 .NET Framework 视作远程程序集位置（同一枚刚构建的 helper 从普通本地临时路径可正常加载），因此本说明不宣称本机完整 `test:full-release` 通过。
 - Linux：在 WSL Ubuntu 实机上运行 Newmark2DSH 跨平台门禁与真实 X11 fast Computer Use 夹具；GitHub 发布工作流会在 Ubuntu 原生重新构建 Electron 桌面包。
 - macOS：平台发布工作流中的 `build-macos` 任务验证原生编译与未签名打包；也可通过 workflow_dispatch 手动触发。
 - 发布 tag 通过 `release:version-check` 与 VERSION/package/Android 版本绑定；npm 发布由 tag 工作流通过可信发布完成。

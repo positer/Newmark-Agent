@@ -105,7 +105,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          app="$(find ../release -maxdepth 4 -type f -path '*/Newmark Agent.app/Contents/MacOS/Newmark Agent' | head -n 1)"
+          app="$(find ../release -maxdepth 6 -type f -path '*/Newmark Agent.app/Contents/MacOS/Newmark Agent' | head -n 1)"
           test -n "$app"
           test -x "$app"
           dmg="$(find ../release -maxdepth 1 -type f -name 'Newmark-Agent-*.dmg' | head -n 1)"

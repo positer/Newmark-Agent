@@ -6,7 +6,7 @@
 
 - Native desktop Computer Use on Windows gains a persistent app-scoped virtual input path: posted mouse/keyboard messages can address the selected window without moving the physical cursor, with explicit receipts for coordinates, applied state, and dry runs. Real-desktop mouse clicks are paced by a minimum interval, and observation/capture helpers cover window-local and occluded targets more reliably.
 - Conversation archiving is responsive again on large workspaces. State persistence yields to the event loop while waiting for another runtime's lock, Markdown payload and manifest writes use asynchronous I/O, and archiving detaches/copies only the selected conversation instead of serializing the whole workspace history on the Electron main thread.
-- The release workflow now includes a native macOS build job that runs the same `dist:mac` developer interface used locally. It compiles TypeScript/runtime bundles, packages an unsigned app and DMG on GitHub's macOS runner, verifies the bundle and disk image, and uploads them as the `newmark-agent-macos` workflow artifact.
+- The release workflow now includes a native macOS build job that runs the same `dist:mac` developer interface used locally. It compiles TypeScript/runtime bundles, packages an unsigned app and DMG on GitHub's macOS 15 arm64 runner, verifies the bundle and disk image, and uploads them as the `newmark-agent-macos` workflow artifact.
 
 ### Platform packages
 
@@ -36,7 +36,7 @@
 
 - Windows 原生桌面 Computer Use 增强应用范围的虚拟输入通路：通过投递窗口消息操作选定窗口，不移动物理光标，并为坐标、执行结果与 dry-run 返回明确回执。实体鼠标点击增加最小间隔节流，窗口观察与捕获更可靠地覆盖窗口局部及被遮挡目标。
 - 修复大工作区下会话归档的响应性：等待其他运行时锁时让出事件循环，Markdown 载荷与清单改用异步写入；归档只摘取并复制选中的会话，不再在 Electron 主线程序列化整个工作区历史。
-- 发布工作流新增原生 macOS 构建任务，直接复用本地开发接口 `dist:mac`：在 GitHub macOS runner 上编译 TypeScript/运行时 bundle，打包未签名应用与 DMG，校验应用包和磁盘映像，并作为 `newmark-agent-macos` 工作流产物上传。
+- 发布工作流新增原生 macOS 构建任务，直接复用本地开发接口 `dist:mac`：在 GitHub macOS 15 arm64 runner 上编译 TypeScript/运行时 bundle，打包未签名应用与 DMG，校验应用包和磁盘映像，并作为 `newmark-agent-macos` 工作流产物上传。
 
 ### 平台包
 

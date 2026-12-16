@@ -80,7 +80,8 @@ jobs:
             release/Newmark-Agent-*-linux-unpacked-x64.zip
 
   build-macos:
-    runs-on: macos-latest
+    # Pin a GA arm64 image: macos-latest moved to macOS 26 during the 2026 migration.
+    runs-on: macos-15
     defaults:
       run:
         working-directory: DESKTOP

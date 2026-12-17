@@ -1,5 +1,10 @@
 # Newmark2DSH taste
 
+## 2026-12-17 · 原生混合感知
+
+自适应传图只裁减发给模型的窗口附件，保留输入前后回执及原生目标标识。界面几何变化应使旧坐标帧失效。控件数量是启发式信号，视觉任务显式请求图像。
+
+
 ## 2026-12-12 · DSH 执行主机与版本核验
 
 只给不依赖目标机器的操作声明 `host: 'independent'`，按工具逐个确认。桌面输入、文件发送、外部调用和重启保留本机限制。用原生注册表同时验证能执行与应拒绝的路径。记录安装器签名、独立 CLI 版本、默认 CLI 版本、插件磁盘版本与进程加载状态。隔离目录测试、跳过桌面输入和活体测试各自单列。
@@ -1979,3 +1984,16 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 - 停止原生录音：page POST active:false 无 phase、source pet-native → server 保持 transcribing；最终尾包允许一次；pet/host idle ack 后关闭。page fallback finally 显式 phase idle 不被误留 transcribing。新增测试暴露该收尾语义，不能简单 active:false 全拒绝而丢最后一句。
 - React page IME：composingRef 期间 onChange 只本地 setText/缓存不 reportDraft；applySnap 不 setText，voice 更新暂存 pendingVoiceRef；compositionend 仅当 controller 窗口仍开应用最新 pending，否则 reportDraft 本地最终串。旧实现每次停止/轮询回声都可能 setText，Capsule HTML 已有 guard 不代表 page 有。
 - 新门禁 `verify-newmate-voice-input-gate.mjs` 40 PASS（真实抽取 client controller 运行 + mount新mate HTTP），STT20/chat20/interim30/unified-loop38/core activation57 回归通过；初版 tests 的 snapshot emit 次数包含 voice状态更新，断言应看 draft.rev/text 而非一律 snaps=0。
+
+### 2026-12-17 追加 · 全键盘投递与输入保护
+
+- 键盘验收单位是“用户按键语义”不是事件数量：DOM `key/code/keyCode/location`、`shiftKey/ctrlKey/altKey`、可打印字符插入/删除均要核对。共享一份 US 标点/隐式 Shift 映射；不要只修方向键或让 parser 先 lowercase 毁掉大写。
+- 虚拟投递用同步键盘状态 + 带扫描码/扩展位消息：Chromium 要投 render widget，target thread 状态 finally 还原并 detach；可能不响应窗口必须 SendMessageTimeout，禁止无限阻塞。功能键驱动浏览器焦点属于真实副作用，验收缺键先核对是否新会话/恢复焦点，不能把顺序干扰当键失败。
+- 路由默认保护用户：虚拟隐藏或真实已有窗口 `occupancy:"app"`/`op:"use"`。后两者只发窗口消息，不激活、不抢光标、不发物理输入；全桌面物理仅在 OS 全局必要或低占用路径实测不可用时使用，说明并恢复释放。不得把外部光标漂移无证据归罪/归功于工具。
+- NewMate/Newmark 的整链路验收要分别记账：独立 run 的实际工具轨迹、截图为证的效果、模型自述三类证据分开；分段交接成功不等于单次 agent from-launch 成功，持久 goal 不能据此 complete。归档不写 token 或私人内容。
+
+
+### 2026-12-17 17:10 追加 · 高密度批量与宿主 runner 归因
+
+- 游戏视觉代理每次 act 自带前后图时，不应每批6键再单独 observe；实测 NewMate 把批量提高到18-26行并禁止额外 observe，虚拟/真实两类均从一局失败/超时提升到单任务到256。批量也需按盘面调整方向，不可盲目循环导致 Game Over；失败重开不掩盖首局失败，只认最终可达与清理证据。
+- newmate_conversation_new/send 由宿主 runner 投递的消息不是 direct human turn；子对话首轮 create_goal 可能被 goal guard 拒绝。两个并行新对话已创建不等于 set goal 已验收，必须读实际回复与工具回执。

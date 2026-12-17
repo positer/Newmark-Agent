@@ -1126,8 +1126,13 @@ try {
     assert.ok(!virtual.error.includes('undefined'), 'the refusal must name the chord, not print undefined');
     const virtualPlain = mod.previewVirtualKeyScript({ handle: String(0x23054a), process_id: 1 }, 'ctrl+l');
     assert.ok(!virtualPlain.error, `virtual app_key must still accept an ordinary chord: ${virtualPlain.error || ''}`);
-    assert.ok(virtualPlain.script.includes('PostWindowMessage'), 'and must still deliver it as posted window messages');
-    assert.ok(virtualPlain.script.includes('key_delivery="posted-window-messages"'), 'and must say so in its receipt');
+    assert.ok(virtualPlain.script.includes('[NewmarkCuNative]::FindKeyboardChild($target)'), 'and must route to Chromium render widget when present');
+    assert.ok(virtualPlain.script.includes('[NewmarkCuNative]::SendKeyChord($target, [int[]]@('), 'and must use state-aware synchronous message delivery');
+    assert.ok(virtualPlain.script.includes('key_delivery="synchronous-window-messages-with-key-state"'), 'and must say so in its receipt');
+    const virtualUpper = mod.previewVirtualKeyScript({ handle: String(0x23054a), process_id: 1 }, 'A');
+    assert.ok(virtualUpper.script.includes('[int[]]@(16,65)'), 'uppercase A must press Shift before the letter');
+    assert.ok(mod.previewVirtualKeyScript({ handle: String(0x23054a), process_id: 1 }, 'exclamation').script.includes('[int[]]@(16,49)'), 'named punctuation must include implicit Shift');
+    assert.ok(mod.previewKeyScript('!').script.includes('[NewmarkCuNative]::SendVirtualKeys([uint16[]]@([uint16]16,[uint16]49))'), 'physical punctuation must use native Shift+digit rather than ambiguous SendKeys');
 
     /* The one table: a key name means one code to every path. */
     assert.strictEqual(mod.keyNameToVirtualCode('win'), 0x5b, 'the shared key table must map win to VK_LWIN');

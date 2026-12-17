@@ -18,7 +18,9 @@ Newmark2DSH 将 Newmark 的持久记忆、桌面自动化与私人秘书式陪�
 
 ## 桌面操作、前后全屏捕获与窗口截图
 
-普通本地对话与 NewMate 共用虚拟桌面，插件内置实体桌面仅向 NewMate 开放。**Windows 上，每次实际投递的输入都会自动生成一组与任务指令无关的前后全屏截图**：投递前一次、投递后一次，带 UTC 毫秒时间戳、ISO 时间、前后说明与 `auto_screen_context` 回执，作为同一个工具结果一起进入下一次模型可见内容。发送方把捕获图放在结果文本之后、逐张附图并带说明；NewMate 的私有循环和普通 DSH 对话的公开虚拟 CU 均使用这条投递路径。
+普通本地对话的全局 `computer_use_fast` 和 NewMate 共用原生执行器。用 `{"op":"use","window_handle":"0x1234","hybrid":true}` 观察指定应用，句柄替换为 windows 返回值。`observe/use/act/apply` 的窗口观察可选自适应传图。至少六个不同的可用具名交互控件时优先返回控件树。查询无匹配、树截断、显式图像或画布控件、控件不足时请求附图。`perception` 报告判断理由和计数。显式 vision 优先，视觉任务用 `vision:true`，纯坐标批次需 `observe_after:true` 才要求事后观察。传回上次的 `frame` 可在坐标批次开始前检测变化，收到 stale 应重新观察。此优化保留本机采集和输入回执。
+
+**Windows 上，每次实际投递的输入都会自动生成一组与任务指令无关的前后全屏截图**：投递前一次、投递后一次，带 UTC 毫秒时间戳、ISO 时间、前后说明与 `auto_screen_context` 回执，作为同一个工具结果一起进入下一次模型可见内容。发送方把捕获图放在结果文本之后、逐张附图并带说明；NewMate 的私有循环和普通 DSH 对话的公开虚拟 CU 均使用这条投递路径。
 
 `observe_after: true` 仍是独立的、按指令请求的窗口观察：它不替代自动前后全屏图，成功时作为第三份派生信息返回；输入已投递而观察失败时只重试观察，绝不重放输入。自动捕获失败或遇临时锁冲突时保留已投递输入回执并报告错误，不把遥测失败伪装成操作未投递。
 
@@ -371,3 +373,10 @@ NewMate 在每次对话开始时就能看到 MemoryLab 全树的规范标签名�
 NewMate 在连续对话中优先复用稳定历史，同步准备桌面与网页工具，保留完整人格、记忆和当前授权范围内的工具。
 
 NewMate 在后台整理上下文，前台可以继续响应。连续压缩会接续上次摘要和未完成事项，后续追问会结合关键事实、路径和近期记忆检索原文。
+
+## 2026-12-17 追加 · 虚拟桌面全键盘、自适应传图与路由提示
+
+- 用户已改进 `hybrid:true` 自适应传图：控件树优先，少于 6 个可用控件、画布/游戏、树截断或查询落空时附图，结果带 `perception`；显式 `vision` 优先。本轮保留该行为并补齐模型提示与回归。
+- 隔离虚拟桌面键盘修复：方向键投递到 Chromium `Chrome_RenderWidgetHostHWND` 并带扫描码/扩展位；进一步用目标线程键盘状态、同步消息与 WM_CHAR 让大小写字母、数字、US 标点、Space/Enter/Tab/Esc/Backspace/Delete/Insert、方向/Home/End/PageUp/PageDown/PrintScreen、F1–F16、Ctrl/Shift/Alt 组合键产生真实 DOM 修饰标记并插入文字。Windows 键组合仍只在真实模式投递；`type TEXT` 继续用于任意 Unicode。
+- 真实单应用非占用 `occupancy:"app"`/`op:"use"` 使用同一语义：仅向既有目标窗口发同步窗口消息，不激活前台、不移动系统光标、不发物理键鼠。`computer_use_fast` 与 NewMate 人设明确要求：隔离虚拟或已有窗口的非占用优先；真实全桌面只用于确需 OS 全局输入或低干扰路径实测不可用，不能静默降级，结束恢复并释放。
+- 最终安装包 `newmark2dsh-0.3.120-route-CE028F6020.tgz`（SHA256 `CE028F6020240E8B6E0E0C369B2968C03433FC8B9CAF1A2521E185879F7527F1`）。验收进度与未完成项见 `archive/20261217-1425-virtual-arrows-e2e/report.md`。

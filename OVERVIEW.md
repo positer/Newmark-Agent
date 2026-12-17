@@ -6421,3 +6421,16 @@ Newmark2DSH/packages/newmark-core/components/computeruse/lib/ 中 cu-reflex-tool
 - 页面麦克风在陪伴桌宠运行时由原生 pet 分段转写：服务端现仅在 `active===true` 或 `transcribing` 收尾时接受 voice-source draft/overlay，idle/error 后迟到尾包不再改变共享草稿；停止 pet-native 时保持 transcribing 直到最终尾包/idle ack。
 - 页面轮询先应用 voice 状态再判草稿；fallback 录音器发送/落地前复查窗口；React textarea 增加 IME compositionstart/end 所有权，合成中不上报半成品、不接受外部 setText，仅在语音仍开启时于合成结束应用 pending 转写。
 - 新门禁 `verify-newmate-voice-input-gate.mjs` 40 PASS；原 STT20、chat20、interim30、unified-loop38、activation57 全过。最终包含两部分的安装包 `newmark2dsh-0.3.120-appgridvoice-4E8423B3AF.tgz` 已安装重启。
+
+### 2026-12-17 追加 · ComputerUseFast 全键盘虚拟投递与不抢占输入路由
+
+- 工作区保留用户 hybrid 自适应传图，在 `Newmark2DSH/packages/newmark-core/components/computeruse/lib/{hidden-agent,win32,fast-cu}.js` 与 `newmate/lib/persona.js` 完成虚拟/单应用后台全键盘语义、输入/修饰映射、非占用优先提示；打包 `route-CE028F6020.tgz` 已安装并在重启后核对哈希。
+- 自动门禁：虚拟253相关新脚本28 PASS、fast34、app-grid50、NewMate guidance9、win32 25/0、native dialect47/0；真实 Edge DOM 对隐藏虚拟全169键项与单应用逐类验证见 `Newmark2DSH/archive/20261217-1425-virtual-arrows-e2e/report.md`。
+- 无记忆独立代理实测：虚拟单run到256 score1944并清理通过；真实背景单应用单run score1828到256、原前台不变、非占用关闭通过；真实全桌面到 score2236/256但需三次run交接，单agent整项未通过。NewMate两次、Newmark两并行新对话尚未实测；持久goal保持active。
+- 本轮详细操作、证据、最终包哈希、未完成项及追加回写已归档在 `Newmark2DSH/archive/20261217-1425-virtual-arrows-e2e/`。
+
+
+### 2026-12-17 17:10 Goal Round 1 追加
+
+- 发信 NewMate 实测：优化批量方向键后，虚拟隐藏桌面单任务到256（SCORE/BEST2364，截图 `Newmark2DSH/archive/20261217-1425-virtual-arrows-e2e/evidence/newmate-virtual-256.png`）；真实可见后台 Edge 只走 `occupancy:"app"`/`op:"use"` posted-window-messages，原前台保持393900、外采光标不变，第二局到256（SCORE/BEST1988，`evidence/newmate-real-256.png`）并 alt+f4关闭、进程清零。首次虚拟超时1276分/128块不通过。
+- NewMate 新建的两个 rdev 独立对话 `64c1acd8…`/`ed90ace6…` 存在且无共享上下文，但首轮由宿主 runner 发送，create_goal 均因“requires a direct human turn on a top-level agent”被拒；改由 newmate_conversation_send 发直接任务后两对话并行运行（真实已到score444中途，虚拟首轮尚慢）。set goal 原始条款未满足，goal 保持active；详见包 archive report 17:10追加。

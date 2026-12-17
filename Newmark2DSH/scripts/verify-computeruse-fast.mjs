@@ -178,6 +178,34 @@ const check = (name, cond, detail = '') => {
     getModel: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
   });
 
+  // Hybrid native observation, using the same fast tool and its normal schema.
+  {
+    const beforeHybrid = calls.length;
+    const args = { op: 'observe', desktop_mode: 'virtual', window_handle: '0xBEEF', hybrid: true, grid: false };
+    const sparse = await fast.execute(args);
+    check('sparse UIA keeps pixels and excludes sensitive controls', sparse.image_path && sparse.perception.actionable_count === 3);
+    let shift = 0;
+    const rich = createFastComputerUseTool({ ctx: mockCtx, desktopTool: {
+      async execute(a) {
+        const r = await mockDesktopTool.execute(a);
+        if (r.controls) for (let i = 0; i < 3; i++) r.controls.push({
+          target_id: 'extra' + i, control_type: 'Button', name: 'extra' + i,
+          rect: { x: shift, y: i * 32, width: 50, height: 24 },
+        });
+        return r;
+      },
+    } });
+    const form = await rich.execute(args);
+    check('rich UIA skips pixels', !form.image_path && form.perception.reason === 'structured');
+    check('missing target requires visual fallback', (await rich.execute({ ...args, query: 'missing-target' })).image_path);
+    check('explicit vision takes precedence', (await rich.execute({ ...args, vision: true })).image_path && !(await fast.execute({ ...args, vision: false })).image_path);
+    shift = 30;
+    const start = calls.length;
+    const stale = await rich.execute({ ...args, op: 'act', frame: form.frame, plan: 'click 12 13' });
+    check('geometry change prevents stale pixel dispatch', stale.status === 'stale' && !calls.slice(start).some(a => a.action.includes('click')));
+    calls.splice(beforeHybrid);
+  }
+
   // A. observe defaults vision off, strips screenshot, redacts password, filters by query, and deduplicates unchanged frame
   const obs1 = await fast.execute({ op: 'observe', desktop_mode: 'virtual', window_handle: '0xBEEF' });
   check('observe hides vision pixels by default when controls exist', obs1.ok && !obs1.image_path && obs1.tree.includes('Title'));

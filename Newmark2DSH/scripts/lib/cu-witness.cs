@@ -39,6 +39,10 @@ internal sealed class Witness : Form {
         };
         list = new ListBox { Dock = DockStyle.Bottom, Height = 140, Name = "list", IntegralHeight = false };
         for (int index = 0; index < 200; index++) list.Items.Add("row " + index);
+        if (Environment.GetEnvironmentVariable("NEWMARK_WITNESS_FORM") == "1") {
+            for (int i = 0; i < 6; i++)
+                canvas.Controls.Add(new Button { Text = "Choice " + i, Left = 10 + i * 110, Top = 10, Width = 100 });
+        }
         Controls.Add(canvas);
         Controls.Add(list);
         Controls.Add(editor);

@@ -52,7 +52,9 @@ const readEvents = (dir) => {
 };
 
 const exe = buildWitness();
-const witness = spawn(exe, [session], { stdio: 'ignore' });
+const hybridOnly = process.argv.includes('--hybrid-only');
+const witness = spawn(exe, [session], { stdio: 'ignore',
+  env: { ...process.env, NEWMARK_WITNESS_FORM: hybridOnly ? '1' : '0' } });
 const statusPath = path.join(session, 'status.json');
 for (let i = 0; i < 80 && !fs.existsSync(statusPath); i++) {
   await new Promise((r) => setTimeout(r, 150));
@@ -91,6 +93,17 @@ const execCtx = { agent: { session: { id: 'win32-fast-live' }, options: { provid
 let realHeld = false;
 let virtualHeld = false;
 try {
+  if (hybridOnly) {
+    const opts = { op: 'use', window_handle: realHwnd, hybrid: true };
+    const read = await fast.execute(opts, execCtx);
+    check('rich form omits image attachments', read.ok && read.perception?.reason === 'structured'
+      && !read.image_path && !savedAttachments.length, JSON.stringify([read.perception, read.tree, read.error]));
+    const miss = await fast.execute({ ...opts, query: 'never-in-this-form-119022' }, execCtx);
+    check('missing target restores grid and public PNG attachment',
+      miss.perception?.reason === 'query_miss' && miss.image_attachment && miss.pixel_grid, JSON.stringify(miss.perception));
+    const stale = await fast.execute({ ...opts, plan: 'click 10 10', frame: 'obsolete' }, execCtx);
+    check('obsolete coordinates never dispatch', stale.status === 'stale' && stale.metrics.dispatched === 0);
+  } else {
   // === Phase 1: desktop_mode: "real" against live WinForms witness ===
   const rStart = await fast.execute({ op: 'takeover_start', desktop_mode: 'real' }, execCtx);
   check('real takeover_start grants physical lease', rStart.ok === true && rStart.takeover === true, JSON.stringify(rStart));
@@ -215,6 +228,7 @@ try {
     autoRes.ok === true && autoRes.observation_ok === true && !core.leaseView().held, JSON.stringify({ ok: autoRes.ok, err: autoRes.error, held: core.leaseView().held }));
 
   console.log(`PASS ${passed} Windows real + virtual hidden live computer_use_fast acceptance checks`);
+  }
 } finally {
   if (realHeld) await fast.execute({ op: 'takeover_stop', desktop_mode: 'real' }, execCtx).catch(() => {});
   if (virtualHeld) await fast.execute({ op: 'takeover_stop', desktop_mode: 'virtual' }, execCtx).catch(() => {});

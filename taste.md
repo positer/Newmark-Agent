@@ -2260,3 +2260,9 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - 语音滚动结算/覆叠矫正只能作用于仍开启的语音会话：`active===true || phase==='transcribing'`。先应用 voice 状态再判同响应里的草稿，否则“停止+迟到尾包”会被旧状态放行。服务端是权威门控，client 是显示与 IME 保护，两层都要。
 - 停止原生 pet 录音时保留显式 transcribing 收尾窗口，允许最终尾包一次后再 idle；不要把 `active:false` 一律等价 idle 丢最后一句，也不要让 idle/error 后迟到 partial 继续改全局 rev（会触发无意义轮询回调）。普通 page/pet 草稿同步与 voice-source 草稿分开，别为修 bug 切断非语音粘贴/同步。
 - page 的 React 受控 textarea 必须自己持有 IME composition 状态：Capsule HTML 的 `composing` guard 不会自动保护 NewMate page。合成中不向服务器 reportDraft 半成品、不把轮询/语音快照 setText；pending 语音只在 compositionend 且语音窗口仍开时应用，否则以用户最终合成文本为准。
+
+### 2026-12-17 追加 · 虚拟全键盘与不抢占路由
+
+- "虚拟桌面键可用"必须验证页面实际收到的 DOM `key`、`shiftKey/ctrlKey/altKey` 以及可打印字符的 input/删除结果；仅看 `keydown/keyup` 数量或 `ok:true` 是把投递执行为当成效果的错误验收。Chromium 扩展键、隐式 Shift（A-Z 与 !@# 等）和修饰顺序必须由一处字典映射供实/虚路径共享。
+- 同步消息投递必须绑定目标线程键盘状态、在 finally 还原并 detach；非隐藏路径用有超时的 SendMessageTimeout 防止挂死。功能键可能改变浏览器焦点，自动化测试需独立会话或在每键前恢复目标，不把顺序干扰误报成键本身无效。
+- 默认优先非占用：新隔离任务用虚拟桌面；已有可见窗口用真实 `occupancy:"app"`/`op:"use"` 投递窗口消息，不激活前台、不移动系统光标、不发物理键鼠。仅 OS 全局操作或后台投递被实测拒绝才用真实全桌面，且不得静默降级；对话/文档回执要区分真实模型验收、工具轨迹和仅自述。

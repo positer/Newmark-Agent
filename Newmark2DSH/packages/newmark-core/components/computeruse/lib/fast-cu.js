@@ -214,15 +214,18 @@ export function parseFastCommand(line, { platform = process.platform } = {}) {
     }
     case 'key': {
       count(1);
-      const parts = args[0].toLowerCase().split('+').filter(Boolean);
+      const parts = args[0].split('+').filter(Boolean);
       if (!parts.length) invalid();
       const rawKey = parts.pop();
-      const key = KEY_ALIASES.get(rawKey) ?? rawKey;
-      const mods = parts.map((m) => modsMap.get(m));
+      const lowerKey = rawKey.toLowerCase();
+      // Preserve an uppercase letter: it means Shift+letter. Names remain case-insensitive.
+      const key = /^[A-Z]$/.test(rawKey) ? rawKey : (KEY_ALIASES.get(lowerKey) ?? lowerKey);
+      const mods = parts.map((m) => modsMap.get(m.toLowerCase()));
       if (mods.includes(undefined) || new Set(mods).size !== mods.length) invalid();
-      if (!/^(?:[a-z0-9._,;\-=/\[\]]|f(?:[1-9]|1[0-9]|20)|enter|tab|space|esc|backspace|delete|up|down|left|right|home|end|pageup|pagedown)$/.test(key)) {
-        invalid();
-      }
+      // Printable ASCII symbols and named keys (including punctuation, Insert, PrintScreen,
+      // function keys up to F16) are validated by the backend's one key resolver. A lone
+      // literal '+' is the chord separator; use the name "plus" for that printable key.
+      if (!/^(?:(?:[A-Za-z0-9])|(?:[a-z][a-z0-9_-]*)|(?:[\x21-\x7e]))$/.test(key)) invalid();
       return { op, key, mods, chord: [...mods, key].join('+') };
     }
     case 'paste-json': {
@@ -625,6 +628,9 @@ export function summarizeControls(raw) {
   const frameMaterial = [
     windowHandle,
     title,
+    raw?.window?.process_id ?? raw?.app?.process_id ?? null,
+    clientRect, raw?.image_width, raw?.image_height,
+    controls.map(c => c.rect),
     treeText,
     raw?.capture?.digest || raw?.frame_id || '',
   ];
@@ -645,6 +651,23 @@ export function summarizeControls(raw) {
   };
 }
 
+// Decide from the same native observation as the returned tree. Never drop input receipts.
+function hybridPerception(view, query) {
+  const targets = new Set();
+  for (const c of view.controls) {
+    if (!c.enabled || c.secure || c.raw.offscreen || c.raw.is_offscreen || c.raw.visible === false) continue;
+    if (!c.name.trim() || !(c.raw.native_button === true || /^(button|checkbox|radiobutton|edit|textfield|textarea|combobox|listitem|menuitem|tabitem|hyperlink|link|slider|treeitem)$/i.test(c.role))) continue;
+    if (c.rect && (c.rect.width <= 0 || c.rect.height <= 0)) continue;
+    targets.add(c.id);
+  }
+  const pub = publicFastFrame(view, query);
+  const reason = !pub.tree.trim() && query?.trim() ? 'query_miss'
+    : pub.truncated ? 'truncated_tree'
+    : view.controls.some(c => /^(canvas|image|graphicsarea)$/.test(c.role)) ? 'visual_surface'
+    : targets.size < 6 ? 'sparse_controls' : 'structured';
+  return { reason, actionable_count: targets.size, include_image: reason !== 'structured' };
+}
+
 export function publicFastFrame(view, query, priorFrame) {
   const base = {
     frame: view.frame,
@@ -652,6 +675,7 @@ export function publicFastFrame(view, query, priorFrame) {
     window_handle: view.windowHandle || undefined,
     title: view.title || undefined,
     control_count: view.controls.length,
+    ...(view.perception ? { perception: view.perception } : {}),
   };
   if (priorFrame && priorFrame === view.frame) {
     return { ...base, changed: false };
@@ -976,6 +1000,9 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
       'Use `op:"raw"` with `action` to invoke any low-level Newmark CU action (`sweep`, `drag`, `process_push`, `process_pull`, `shortcuts`, `sequence`, etc.) on the selected `desktop_mode`.',
       'For games, canvases or any UI driven by repeated keys, keep control in your own loop: observe the window with pixels (`op:"observe", vision:true, window_handle`), then send keys with `op:"act"` (same desktop_mode and window_handle) and a plan such as `"key down"` or `"key left"` (one press-and-release per key line; several key lines are executed in order). The plan grammar accepts up/down/left/right and aliases, chords such as `key ctrl+s`, plus `press down`.',
       'Do not use `op:"task"` as a game-playing or visual strategy loop: it is a bounded one-shot streaming planner for short, already-described form/dialog targets, not a substitute for your own observe -> choose move -> act loop.',
+      'ADAPTIVE IMAGES (`hybrid:true`): opt in per call on observe/use/act/apply with vision omitted. Native controls are read first; an annotated screenshot is attached when there are fewer than 6 distinct usable controls, a canvas/image surface is present, the tree is truncated, or query matches nothing. Rich forms return tree only. Results include `perception:{reason,actionable_count,include_image}`. Explicit vision:true for color/canvas/game pixels or vision:false for no pixels overrides hybrid. For coordinate-only `apply`, pass observe_after:true if an after-shot is required; a supplied stale frame rejects input before dispatch. Input receipts are never dropped by hybrid.',
+      'VIRTUAL DESKTOP QUICKSTART (Windows default `desktop_mode:"virtual", desktop:"hidden"`; never pass occupancy): 1) `{op:"takeover_start",desktop_mode:"virtual",desktop:"hidden",launch:"<quoted exe> <args>"}` starts an isolated desktop and returns launched pids; 2) `{op:"windows",desktop_mode:"virtual"}` lists its handles; 3) `{op:"observe",desktop_mode:"virtual",window_handle,vision:true}` returns the gridded window screenshot; 4) drive only that virtual desktop with `{op:"act" or "apply",desktop_mode:"virtual",window_handle,...}` or `op:"raw"`; arrow keys `key up`, `key down`, `key left`, `key right` are supported in virtual mode, including Chromium/Edge game canvases; for key-driven games observe with vision between moves and use `key <direction>` one per line in `plan`; 5) `{op:"takeover_stop",desktop_mode:"virtual"}` ends its processes/desktop. Virtual key input covers the full text keyboard: letters a-z (A-Z mean Shift+letter), digits, printable US punctuation by raw symbol or readable name (for example `exclamation`, `plus`, `semicolon`, `bracketleft`, `question`), Space/Enter/Tab/Esc/Backspace/Delete/Insert, arrows/Home/End/PageUp/PageDown/PrintScreen, F1-F16, and Ctrl/Shift/Alt chords such as `ctrl+a`, `ctrl+shift+left`, `alt+left`. Use the name `plus` for a literal plus; Windows-key chords are intentionally refused in posted virtual mode because they are OS-global and require real desktop mode. Virtual delivery sets actual modifier state and inserts printable text (not just empty keydown receipts). `type TEXT` inserts arbitrary Unicode text. Virtual input never touches the interactive desktop. Use desktop_mode:"real" only for the interactive desktop; for it choose occupancy:"desktop" (physical, requires takeover lease) or occupancy:"app"/op:"use" (single existing window, non-occupying posted messages).',
+      'ROUTE CHOICE — protect the user\'s input: default to the least disruptive route that can finish the task. (1) Prefer an isolated virtual desktop for launching or owning a new app such as Edge/2048; it never touches the interactive desktop. (2) For an existing visible window prefer real desktop_mode + occupancy:"app"/op:"use" (posted window messages; no foreground activation, cursor movement, or physical keyboard/mouse). Verify the effect from the returned pixels/DOM rather than trusting `ok:true`, which only reports dispatch. (3) Use real full-desktop occupancy:"desktop"/real takeover only when OS-global input is genuinely required (for example Windows-key chords, another app\'s system dialog, or a posted-message route proven unable); never silently fall back to physical input, and restore the prior foreground and release every lease when done.',
       'REAL DESKTOP HAS TWO SCOPES AND YOU CAN SWITCH AT ANY TIME. (A) Full-desktop use: occupancy:"desktop" (default for existing real ops) drives the whole physical desktop with foreground activation and real mouse/keyboard. Start an exclusive real lease with {op:"takeover_start", desktop_mode:"real"}; observe/act/apply/task/raw then use physical input; finish with {op:"takeover_stop", desktop_mode:"real"}. (B) Single-application non-occupying use: the dedicated {op:"use", window_handle, ...} entry, or any real observe/act/apply/task with occupancy:"app". It targets only that existing window and delivers posted window messages: it does NOT activate, restore or minimize the window, does NOT move the real cursor, and sends NO physical keyboard/mouse input. It needs no takeover and never acquires the real lease; it remains available while a full-desktop real lease is held. Switch scopes per call: use occupancy:"desktop"/existing real ops when occupation is wanted, and {op:"use"} or occupancy:"app" for background single-app work; release the lease with takeover_stop when done. Some apps ignore posted messages; report that failure instead of silently switching to physical input. Windows only for app occupancy.',
       'ZERO-CONTEXT QUICKSTART: 1) {op:"windows", desktop_mode:"real", occupancy:"app"} lists handles/titles including occluded/background windows. 2) {op:"use", window_handle:"0x...", vision:true} observes only that app and returns its screenshot with a pixel ruler grid. The image origin is top-left; white numbers along the top are X pixel columns, yellow numbers along the left are Y pixel rows, cyan lines mark exact tick positions. 3) {op:"use", window_handle:"0x...", plan:"click 640 300\ntype hello"} posts those actions to the app; pixel coordinates like 640,300 (>=1) or normalized fractions like 0.5,0.4 are both accepted; the result includes an annotated after-shot by default. 4) For full-desktop physical use call takeover_start real then the existing real ops; return to {op:"use"} at any time without restarting the lease. Every pixels-enabled observation is grid-annotated by default and returns pixel_grid metadata; pass grid:false only when raw unobstructed pixels are explicitly needed.',
     ].join(' '),
@@ -990,7 +1017,7 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
         desktop_mode: {
           type: 'string',
           enum: FAST_MODES,
-          description: 'Select "real" (the actual Windows desktop: full-desktop physical occupancy or non-occupying single-app posted input via occupancy) or "virtual" (built-in isolated hidden/space desktop). Default "virtual" for existing ops; op:"use" defaults to "real" and requires real.',
+          description: 'Select "real" (interactive desktop: full physical occupancy or non-occupying single-app posted input via occupancy) or "virtual" (isolated hidden Windows desktop or Linux Xvfb; inputs stay inside it, including posted arrow keys for games). Default "virtual" for existing observe/act/apply/task/raw; op:"use" defaults to "real" and requires real. To launch/play/close an app inside the isolated desktop use takeover_start virtual + act/apply virtual + takeover_stop virtual; never mix occupancy with virtual.',
         },
         mouse_mode: { type: 'string', enum: FAST_MODES, description: 'Alias of desktop_mode.' },
         occupancy: { type: 'string', enum: FAST_OCCUPANCIES, description: 'Real desktop only. "desktop" = full-desktop physical use (occupies foreground + real mouse/keyboard; default for existing real ops). "app" = single-window non-occupying use via posted messages to window_handle (never foreground/physical; default and app-only scope for op:"use"). Switch freely per call; omit for virtual mode. Requires Windows for app occupancy.' },
@@ -1000,7 +1027,8 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
         app_target: { type: 'string' },
         frame: { type: 'string', description: 'Prior frame hash for unchanged dedup or stale-input rejection.' },
         query: { type: 'string', description: 'Filter control lines with literal terms separated by |.' },
-        vision: { type: 'boolean', description: 'Include a screenshot of the observed window (off by default for existing ops unless window has 0 controls; op:"use" defaults to true). Requested screenshots are annotated with the pixel grid by default and come with pixel_grid metadata/ticks.' },
+        hybrid: { type: 'boolean', description: 'Default false. Set true on observe/use/act/apply with vision omitted for adaptive pixels: rich native forms return the control tree only; sparse (<6 usable named controls), canvas/image surfaces, truncated trees and query misses automatically return an annotated gridded PNG plus perception{reason,actionable_count,include_image}. For visual/game/color decisions prefer explicit vision:true; vision:false forces no image; coordinate-only apply should pass observe_after:true or observe first. hybrid ignores snapshot reuse; pass a prior frame to reject stale geometry before coordinate input.' },
+        vision: { type: 'boolean', description: 'Include the window screenshot. Off by default for existing ops unless controls are empty; op:"use" defaults to true. Explicit true also overrides hybrid and is recommended for games/canvas/color; explicit false forces no image. Returned screenshots are annotated with the pixel ruler/grid and pixel_grid metadata unless grid:false.' },
         grid: { type: 'boolean', description: 'Default true. Overlay a labelled pixel ruler/grid on every returned observation screenshot and attach pixel_grid metadata (axes, ticks, coordinate space). Set false only if raw pixels are explicitly required.' },
         observation_channel: { type: 'string', enum: ['visual', 'both', 'accessibility'] },
         input_channel: { type: 'string', enum: ['auto', 'visual', 'accessibility'] },
@@ -1038,7 +1066,7 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
           },
         },
         read: { type: 'array', items: { type: 'string' }, description: 'For op="apply" items only: exact field labels to read before Cancel.' },
-        key: { type: 'string', description: 'Key chord such as "down", "ArrowDown", "left", "enter", "ctrl+s", "alt+tab". For op="apply", one optional chord pressed after the fields. For op="act" or op:"use", shorthand when plan is omitted (equivalent to plan:"key down"); with op:"use" it is posted to window_handle. For op:"raw" with action="key" or "app_key", the chord itself.' },
+        key: { type: 'string', description: 'Key or chord: printable ASCII letters/digits/punctuation (A-Z implies Shift; raw symbols or names exclamation, plus, minus, equal, comma, period, semicolon, question etc.), Space/Enter/Tab/Esc/Backspace/Delete/Insert, arrows/Home/End/PageUp/PageDown/PrintScreen, F1-F16, and Ctrl/Shift/Alt chords such as ctrl+a, ctrl+shift+left, alt+left. Use the name plus for a literal +. Windows-key chords are refused in posted virtual mode and require real mode. For op="apply", one optional chord after fields. For op="act" or op="use", shorthand when plan omitted; op:"use" posts it to window_handle. For raw action key/app_key, the chord itself. Virtual modes set real modifier flags and insert printable text, not just an empty receipt.' },
         type: { type: 'string', description: 'For op="apply": text to type.' },
         clicks: {
           type: 'array',
@@ -1169,6 +1197,8 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
         return { ok: false, op, code: 'app_target_required', error: 'Single-application occupancy:"app" needs window_handle (or app_target); call op:"windows", desktop_mode:"real", occupancy:"app" first. It never falls back to the foreground desktop.' };
       }
       const requestVision = args.vision === true || (op === 'use' && args.vision !== false);
+      const hybrid = args.hybrid === true && args.vision === undefined && ['use', 'observe', 'act', 'apply'].includes(op);
+      const resultVision = hybrid ? 'auto' : requestVision;
       const gridRequested = args.grid !== false;
       const annotateGrid = async (raw, viewForSize = null) => {
         if (!raw || typeof raw !== 'object' || !raw.image_path) return { raw, grid: null };
@@ -1277,10 +1307,12 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
         // Paint the pixel ruler only when pixels are about to be shown (requested vision or a
         // zero-control surface whose image is kept automatically). Hidden control-tree-only reads
         // pay no image work.
-        if (raw.image_path && (vision === true || view.controls.length === 0)) {
+        const perception = vision === 'auto' ? hybridPerception(view, args.query) : null;
+        if (raw.image_path && (vision === true || perception?.include_image || view.controls.length === 0)) {
           const annotated = await annotateGrid(raw, view);
           if (annotated.grid) { view = summarizeControls(annotated.raw); view.grid = annotated.grid; }
         }
+        if (perception) view.perception = perception;
         if (view.windowHandle && !targetHandle) targetHandle = view.windowHandle;
         if (lastView?.frame === view.frame) stats.unchanged++;
         lastView = view;
@@ -1662,7 +1694,7 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
         const cacheMode = backgroundApp ? 'real-app' : desktopMode;
 
         if (op === 'observe' || (op === 'use' && effectiveOp === 'observe')) {
-          const view = await readSurface({ vision: requestVision });
+          const view = await readSurface({ vision: resultVision });
           snapshots.put(owner, cacheMode, view);
           if (args.table) {
             const lines = view.controls.map((c) => c.name || c.value || '').filter(Boolean);
@@ -1670,7 +1702,7 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
             return finish('observed', { frame: view.frame, window_handle: view.windowHandle, table, ...(view.grid ? { pixel_grid: view.grid } : {}) });
           }
           const pub = publicFastFrame(view, args.query, args.frame);
-          const visual = stripImageIfNotRequested(view.raw, requestVision);
+          const visual = stripImageIfNotRequested(view.raw, view.perception?.include_image ?? requestVision);
           return finish('observed', {
             ...pub,
             ...(visual.image_path ? { image_path: visual.image_path, image_mime: visual.image_mime } : {}),
@@ -1720,11 +1752,12 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
 
         // Check snapshot reuse before reading initial surface
         let initialView = snapshots.take(owner, cacheMode, args, staticSteps || []);
+        if (hybrid && initialView) initialView = null;
         if (initialView) {
           stats.reused++;
           lastView = initialView;
-        } else if (!isPureClickBatch) {
-          initialView = await readSurface({ vision: requestVision });
+        } else if (!isPureClickBatch || args.frame) {
+          initialView = await readSurface({ vision: resultVision });
           if (args.frame && args.frame !== initialView.frame) {
             return finish('stale', publicFastFrame(initialView, args.query, args.frame));
           }
@@ -1834,15 +1867,15 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
               lastRawDispatch = outcome.raw;
 
               if (args.until && !isPureClickBatch) {
-                const next = outcome.alreadyPolled ? lastView : await readSurface({ vision: false });
+                const next = outcome.alreadyPolled && !hybrid ? lastView : await readSurface({ vision: resultVision });
                 dirty = false;
                 if (matchesExpectation(next, args.until)) {
                   return finish('matched', {
                     ...publicFastFrame(next, args.query),
                     ...(collectedItems.length ? { items: collectedItems } : {}),
                     ...lastInputContext(),
-                    ...(requestVision && next.raw?.image_path ? { image_path: next.raw.image_path, image_mime: next.raw.image_mime } : {}),
-                    ...(requestVision && next.grid ? { pixel_grid: next.grid } : {}),
+                    ...((next.perception?.include_image ?? requestVision) && next.raw?.image_path ? { image_path: next.raw.image_path, image_mime: next.raw.image_mime } : {}),
+                    ...(next.grid ? { pixel_grid: next.grid } : {}),
                   });
                 }
               }
@@ -1867,14 +1900,14 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
 
           if (isPureClickBatch) {
             if (args.observe_after === true) {
-              const observed = await readSurface({ vision: requestVision });
+              const observed = await readSurface({ vision: resultVision });
               const pub = publicFastFrame(observed, args.query);
-              const vis = stripImageIfNotRequested(observed.raw, requestVision);
+              const vis = stripImageIfNotRequested(observed.raw, observed.perception?.include_image ?? requestVision);
               return finish('dispatched', {
                 ...(lastRawDispatch || {}),
                 ...pub,
                 ...(vis.image_path ? { image_path: vis.image_path, image_mime: vis.image_mime } : {}),
-                ...(requestVision && observed.grid ? { pixel_grid: observed.grid } : {}),
+                ...(observed.grid ? { pixel_grid: observed.grid } : {}),
                 observation_ok: true,
               });
             }
@@ -1884,7 +1917,7 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
 
           let postObserveError = null;
           if (dirty) {
-            try { await readSurface({ vision: requestVision }); }
+            try { await readSurface({ vision: resultVision }); }
             catch (error) {
               // A delivered key may close its own target (for example Esc on Edge's find popup).
               // Keep the successful input receipt and its automatic BEFORE/AFTER pair instead of
@@ -1903,14 +1936,15 @@ export function createFastComputerUseTool({ desktopTool, ctx, getModel = () => n
               ...(postObserveError ? { post_observe_error: postObserveError } : {}),
             });
           }
+          const showPixels = lastView?.perception?.include_image ?? requestVision;
           const finalView = lastView ? publicFastFrame(lastView, args.query) : {};
           return finish(stats.dispatched || collectedItems.length ? 'dispatched' : 'ok', {
             ...finalView,
             ...(collectedItems.length ? { items: collectedItems } : {}),
             ...lastInputContext(),
             ...(postObserveError ? { post_observe_error: postObserveError } : {}),
-            ...(requestVision && !postObserveError && lastView?.raw?.image_path ? { image_path: lastView.raw.image_path, image_mime: lastView.raw.image_mime } : {}),
-            ...(requestVision && !postObserveError && lastView?.grid ? { pixel_grid: lastView.grid } : {}),
+            ...(showPixels && !postObserveError && lastView?.raw?.image_path ? { image_path: lastView.raw.image_path, image_mime: lastView.raw.image_mime } : {}),
+            ...(showPixels && !postObserveError && lastView?.grid ? { pixel_grid: lastView.grid } : {}),
           });
         }
 

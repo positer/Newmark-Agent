@@ -6434,3 +6434,8 @@ Newmark2DSH/packages/newmark-core/components/computeruse/lib/ 中 cu-reflex-tool
 
 - 发信 NewMate 实测：优化批量方向键后，虚拟隐藏桌面单任务到256（SCORE/BEST2364，截图 `Newmark2DSH/archive/20261217-1425-virtual-arrows-e2e/evidence/newmate-virtual-256.png`）；真实可见后台 Edge 只走 `occupancy:"app"`/`op:"use"` posted-window-messages，原前台保持393900、外采光标不变，第二局到256（SCORE/BEST1988，`evidence/newmate-real-256.png`）并 alt+f4关闭、进程清零。首次虚拟超时1276分/128块不通过。
 - NewMate 新建的两个 rdev 独立对话 `64c1acd8…`/`ed90ace6…` 存在且无共享上下文，但首轮由宿主 runner 发送，create_goal 均因“requires a direct human turn on a top-level agent”被拒；改由 newmate_conversation_send 发直接任务后两对话并行运行（真实已到score444中途，虚拟首轮尚慢）。set goal 原始条款未满足，goal 保持active；详见包 archive report 17:10追加。
+
+### 2026-12-17 18:35 追加 · newmark2dsh 0.3.121 推送发布并切远端
+
+- 主仓提交 `05e0bf74` 已推送 origin/master；发布仓 positer/newmark2dsh 同步提交 `4bc4730b`、tag v0.3.121 已推送，publish run 50030449295 success。npm latest 于10:29:59Z从0.3.120翻转0.3.121；官方包 SHA-512 与下载物一致。
+- desktop profile 主依赖由本地 route tgz 切为 registry `0.3.121`，pnpm list resolved 官方 tarball，两份锁一致；宿主重启后验证，YAML @ scope引号恢复。归档 `Newmark2DSH/archive/20261217-1821-push-0121-npm/`。

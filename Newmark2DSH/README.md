@@ -380,3 +380,8 @@ NewMate 在后台整理上下文，前台可以继续响应。连续压缩会接
 - 隔离虚拟桌面键盘修复：方向键投递到 Chromium `Chrome_RenderWidgetHostHWND` 并带扫描码/扩展位；进一步用目标线程键盘状态、同步消息与 WM_CHAR 让大小写字母、数字、US 标点、Space/Enter/Tab/Esc/Backspace/Delete/Insert、方向/Home/End/PageUp/PageDown/PrintScreen、F1–F16、Ctrl/Shift/Alt 组合键产生真实 DOM 修饰标记并插入文字。Windows 键组合仍只在真实模式投递；`type TEXT` 继续用于任意 Unicode。
 - 真实单应用非占用 `occupancy:"app"`/`op:"use"` 使用同一语义：仅向既有目标窗口发同步窗口消息，不激活前台、不移动系统光标、不发物理键鼠。`computer_use_fast` 与 NewMate 人设明确要求：隔离虚拟或已有窗口的非占用优先；真实全桌面只用于确需 OS 全局输入或低干扰路径实测不可用，不能静默降级，结束恢复并释放。
 - 最终安装包 `newmark2dsh-0.3.120-route-CE028F6020.tgz`（SHA256 `CE028F6020240E8B6E0E0C369B2968C03433FC8B9CAF1A2521E185879F7527F1`）。验收进度与未完成项见 `archive/20261217-1425-virtual-arrows-e2e/report.md`。
+
+### 2026-12-17 18:35 追加 · 0.3.121 已发布 npm，本机依赖指向官方远端
+
+- `newmark2dsh@0.3.121` 由 positer/newmark2dsh 的 `v0.3.121` 可信发布；GitHub Actions run 50030449295 success，官方 dist-tags latest 于 `2026-12-17T10:29:59Z` 翻转。发布 tarball integrity `sha512-GOfbF00AB6/Bg1XFcepP1IA/DKYEyLVV381D7SSOZ1dE2pe3L3ruGLn+6aVF5d4XPfaTlOkc5zppL/ZZpUUmfg==` 与本地 SHA-512 一致，归一化内容与工作区实测实现一致。
+- desktop profile 的 `newmark2dsh` 已由本地 `file:…route-CE028F6020.tgz` 切换为固定远端版本 `0.3.121`；`pnpm list` 回读 resolved=`https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.121.tgz`，安装态版本0.3.121，重启后确认。完整记录见 `archive/20261217-1821-push-0121-npm/report.md`。

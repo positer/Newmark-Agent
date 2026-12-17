@@ -1997,3 +1997,8 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 
 - 游戏视觉代理每次 act 自带前后图时，不应每批6键再单独 observe；实测 NewMate 把批量提高到18-26行并禁止额外 observe，虚拟/真实两类均从一局失败/超时提升到单任务到256。批量也需按盘面调整方向，不可盲目循环导致 Game Over；失败重开不掩盖首局失败，只认最终可达与清理证据。
 - newmate_conversation_new/send 由宿主 runner 投递的消息不是 direct human turn；子对话首轮 create_goal 可能被 goal guard 拒绝。两个并行新对话已创建不等于 set goal 已验收，必须读实际回复与工具回执。
+
+### 2026-12-17 18:35 追加 · npm 可信发布与重启后 YAML
+
+- newmark2dsh 源码在主仓，但 npm 发布物来自独立 positer/newmark2dsh：先同步到 `Newmark2DSH/dist/newmark2dsh-repo`，跑 check-release-bundle，再提交/注解 tag vX 推送触发 publish.yml；以官方 registry 的 dist-tags 与 integrity 为发布依据，不以 npm publish 返回或本地候选包代替。
+- 切远端只替换 profile 主依赖为固定版本并 pnpm install；已有 link: 子组件是历史本机开发链接且没有独立 npm 包，按既有切换规则保留其它依赖。DSH 重启会再写 pnpm-workspace.yaml 使 @ scoped 值丢引号；需重新加引号并 pnpm list 验证。

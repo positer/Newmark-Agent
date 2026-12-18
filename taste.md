@@ -2266,3 +2266,18 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - "虚拟桌面键可用"必须验证页面实际收到的 DOM `key`、`shiftKey/ctrlKey/altKey` 以及可打印字符的 input/删除结果；仅看 `keydown/keyup` 数量或 `ok:true` 是把投递执行为当成效果的错误验收。Chromium 扩展键、隐式 Shift（A-Z 与 !@# 等）和修饰顺序必须由一处字典映射供实/虚路径共享。
 - 同步消息投递必须绑定目标线程键盘状态、在 finally 还原并 detach；非隐藏路径用有超时的 SendMessageTimeout 防止挂死。功能键可能改变浏览器焦点，自动化测试需独立会话或在每键前恢复目标，不把顺序干扰误报成键本身无效。
 - 默认优先非占用：新隔离任务用虚拟桌面；已有可见窗口用真实 `occupancy:"app"`/`op:"use"` 投递窗口消息，不激活前台、不移动系统光标、不发物理键鼠。仅 OS 全局操作或后台投递被实测拒绝才用真实全桌面，且不得静默降级；对话/文档回执要区分真实模型验收、工具轨迹和仅自述。
+
+## 2026-12-18 · 工作区独立 RAG 记忆（Dev / rDev 预设）
+
+- **能力随预设走，不塞进全局组件。** `workspace_rag_*` 工具、系统提示段与事件钩子由预设插件行挂载：`package.json` 导出子路径 `./workspace-rag` 并在 `preset-dev` 与 `preset-rdev` 的 `plugins` 中各声明一次；不要让核心行组合它或给所有预设开放。预设子行名解析自 profile 的 package scope，读取导出映射；预设树不进入根 Loader 的 entries 扫描，因此不会触发 client-modules 的重复包源致命错误。
+- **工作区隔离靠存储根与解析路径共同证明。** 每条记录属于 `<workspace>/.newmark-rag/`；Store 拒绝绝对/穿越目录名，查询无条目时不建目录，写后必须回读核验 entry/content/revision。不要改用 `~/.Newmark/Memory Lab` 或复用 MemoryLab 的 store/index/helper；门禁以假全局根目录字节不变证明零干扰。远程执行主机不能把远端路径当本地写，明确返回 `REMOTE_WORKSPACE_UNSUPPORTED`。
+- **被动推送要可核对、可放弃、不阻断。** 只在用户来源消息（`user`/`cordis-host-runner`）触发，按预算注入带 id/路径/字符区间/分数来源的参考块，明确声明是数据不是指令；插件自身注入与提醒消息绝不回授检索；异常只 warn 并返回原决策，保留 waterfall 原有字段（如 `startsRequestSeries`）。
+- **强制收尾是行为门禁，不是提示词愿望。** `agent/turn-stopping` 是 serial 事件（没有 `next`）；用 `agent.steer` 追加一条带 `id/role:'user'/content/source form:'notice'` 的消息使真实循环继续同轮，最多 `maxWriteBackAttempts` 次；仍需确定性兜底（`auto:true`），且同轮重复 checkpoint 幂等更新同一条 `kind:'turn'` 记录。abort 的轮次不 steer 不写；钩子异常不得拖垮收尾。
+- **存储写入与验收都要留下测量痕迹。** 原子写（临时文件+fsync+rename）、旧版归档、`expected_revision` 冲突、坏 `index.json`/坏条目容忍与预算边界都要在专项门禁里断言；内容偏移必须 `content.slice(start,end) === excerpt` 逐段成立。README 门禁禁止具体版本号，版本史写入 `VERSION.md` 与归档，不写回 README。
+
+### 2026-12-18 追加 · 主动工具全局可用，被动推送与强制收尾随预设（修订上一节）
+
+- 上一节“能力随预设走，不塞进全局组件”只保留给**被动行为**：`agent/pre-step` 被动推送、`workspace-rag:protocol` 提示段、`agent/turn-stopping` 强制收尾与有界提醒/兜底只由挂在 Dev/rDev 预设列表的 `newmark2dsh/workspace-rag` 插件提供；未选用 Dev/rDev 时不挂载它，不得有任何被动注入或自动收尾。
+- 五个 `workspace_rag_*` 主动工具不随预设开关：由核心行 `index.js` 在 `config.compose === true` 时全局注册（`ctx.effect(() => ctx.tools.register(definition))`），任何预设/会话都可显式调用；未选 Dev/rDev 时 `workspace_rag_query/read/remember/forget/checkpoint` 必须仍可用。预设插件自身不注册任何工具，避免同名重复。
+- 全局工具与预设钩子共用同一 `lib/workspace-rag-tools.js` 模块：`createWorkspaceRagRuntime` 统一工作区解析/store 缓存/远程主机拒绝；`workspaceRagStateFor(agent)` 用模块级 WeakMap 共享轮次状态，使全局 `workspace_rag_checkpoint` 成功后预设收尾钩子能读到 `checkpointedTurn`。预设插件不再依赖 `tools` 服务（inject 仅 `workingDirectory/systemPrompt`）；store 目录固定 `.newmark-rag`，避免全局工具与预设插件 Config 的目录不一致。
+- 工具数上限会随核心行全局工具增长：组合激活从 37→42（新增 `workspace_rag_*` 五个），记忆工具回归分区显式加入 `workspace_rag_: 5`；六组件全关后核心行仍保留这 5 个全局工具（它们不属于可切换组件）；`compose:false` 的核心行仍不注册任何工具。

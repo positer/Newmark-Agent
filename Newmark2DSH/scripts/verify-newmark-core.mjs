@@ -1028,15 +1028,22 @@ check('Dev keeps its roster position', /^ {8}order: 2\.5$/m.test(devBlock));
 check('rDev is its own identity, next to Dev in the roster', /^ {8}id: rdev$/m.test(rdevBlock) && /^ {8}name: rDev$/m.test(rdevBlock));
 check('rDev sits immediately after Dev', /^ {8}order: 2\.6$/m.test(rdevBlock));
 check(
-  'Dev carries all twenty-five plugins',
-  (devBlock.match(/^ {10}- id: /gm) || []).length === 25,
+  'Dev carries all twenty-six plugins',
+  (devBlock.match(/^ {10}- id: /gm) || []).length === 26,
   `Dev plugin rows: ${(devBlock.match(/^ {10}- id: /gm) || []).length}`,
 );
 check(
-  'rDev carries all twenty-four',
-  (rdevBlock.match(/^ {10}- id: /gm) || []).length === 24,
+  'rDev carries all twenty-five',
+  (rdevBlock.match(/^ {10}- id: /gm) || []).length === 25,
   `rDev plugin rows: ${(rdevBlock.match(/^ {10}- id: /gm) || []).length}`,
 );
+for (const [label, block] of [['Dev', devBlock], ['rDev', rdevBlock]]) {
+  check(
+    `${label} mounts the workspace-scoped RAG memory preset plugin`,
+    /^ {10}- id: workspace-rag\n {12}name: 'newmark2dsh\/workspace-rag'$/m.test(block),
+    'workspace_rag_* tools, passive recall and mandatory closing write-back belong to Dev/rDev only',
+  );
+}
 for (const id of ['persona', 'agent-instructions', 'tool-pwsh', 'planning', 'compaction', 'delegation', 'tool-registry-ptc']) {
   check(`Dev still mounts ${id}`, new RegExp(`^ {10}- id: ${id}$`, 'm').test(devBlock));
   check(`rDev still mounts ${id}`, new RegExp(`^ {10}- id: ${id}$`, 'm').test(rdevBlock));
@@ -1530,6 +1537,9 @@ for (const [label, script] of [
    * another package is the permission overflow the user forbade. */
   ['release-age gate', 'verify-core-release-age.mjs'],
   ['memorylab tools', 'verify-memorylab-tools.mjs'],
+  /* Workspace-scoped RAG memory, shared by Dev/rDev: the global active tools and the
+   * preset-only passive push / mandatory closing write-back, plus storage isolation. */
+  ['workspace RAG gate', 'verify-workspace-rag.mjs'],
   /* The agent-api component carries the bundle's own agent-run contract —the envelope, the
    * error classification, the four tools —and its gate drives the REAL loop and the REAL seam
    * with a fake `llm` service, so a cap, a refusal or a classification is asserted against the

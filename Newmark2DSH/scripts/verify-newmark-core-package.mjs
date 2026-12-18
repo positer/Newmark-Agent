@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readRows, readComponents, readComponentRows, readComposedComponents, entryPoints, allSourceFiles } from './lib/core-rows.mjs';
+import { readRows, readComponents, readComponentRows, readComposedComponents, readPresetPluginComponents, entryPoints, allSourceFiles } from './lib/core-rows.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(here, '..');
@@ -46,6 +46,8 @@ const rows = readRows(pkgDir);
 const components = readComponents(pkgDir);
 const componentRows = readComponentRows(pkgDir);
 const composed = readComposedComponents(pkgDir);
+const presetPluginComponents = readPresetPluginComponents(pkgDir);
+const presetPluginDirs = new Map(presetPluginComponents.map((component) => [component.dir, component]));
 const dependencies = Object.keys(manifest.dependencies || {});
 
 /** A `files` entry as a regex over package-relative POSIX paths. */
@@ -159,10 +161,18 @@ for (const component of components) {
     `${component.manifest.version} vs ${manifest.version}`,
   );
   check(
-    `component ${component.dir}: is composed by the core row`,
-    composed.includes(`./components/${component.dir}/index.js`),
-    composed.length ? composed.join(', ') : 'the core row composes nothing',
+    `component ${component.dir}: is composed by the core row or mounted as a preset-scoped plugin`,
+    composed.includes(`./components/${component.dir}/index.js`) || presetPluginDirs.has(component.dir),
+    `composed: ${composed.join(', ') || 'none'}; preset-scoped: ${[...presetPluginDirs.keys()].join(', ') || 'none'}`,
   );
+  if (presetPluginDirs.has(component.dir)) {
+    const plugin = presetPluginDirs.get(component.dir);
+    check(
+      `component ${component.dir}: its exported preset subpath is mounted by preset rows`,
+      plugin.subpaths.length >= 1 && plugin.rows.length >= 1,
+      `exported: ${plugin.subpaths.join(', ')}; rows: ${plugin.rows.join(', ')}`,
+    );
+  }
   check(
     `component ${component.dir}: is not addressed by a row`,
     !componentRows.some((row) => row.name === name),
@@ -171,11 +181,11 @@ for (const component of components) {
 }
 
 check(
-  'every component is composed by the core row and none is depended on',
+  'every component is composed by the core row or mounted as a preset-scoped plugin and none is depended on',
   components.length >= 1 &&
-    components.every((component) => composed.includes(`./components/${component.dir}/index.js`)) &&
+    components.every((component) => composed.includes(`./components/${component.dir}/index.js`) || presetPluginDirs.has(component.dir)) &&
     dependencies.length === 0,
-  `${components.length} components, ${composed.length} composed paths, ${dependencies.length} dependencies`,
+  `${components.length} components, ${composed.length} composed paths, ${presetPluginComponents.length} preset-scoped, ${dependencies.length} dependencies`,
 );
 check(
   'every composed path is a component of this package, so nothing resolves outside it',

@@ -2002,3 +2002,19 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 
 - newmark2dsh 源码在主仓，但 npm 发布物来自独立 positer/newmark2dsh：先同步到 `Newmark2DSH/dist/newmark2dsh-repo`，跑 check-release-bundle，再提交/注解 tag vX 推送触发 publish.yml；以官方 registry 的 dist-tags 与 integrity 为发布依据，不以 npm publish 返回或本地候选包代替。
 - 切远端只替换 profile 主依赖为固定版本并 pnpm install；已有 link: 子组件是历史本机开发链接且没有独立 npm 包，按既有切换规则保留其它依赖。DSH 重启会再写 pnpm-workspace.yaml 使 @ scoped 值丢引号；需重新加引号并 pnpm list 验证。
+
+### 2026-12-18 · Dev/rDev 工作区 RAG 预设插件
+
+- **预设作用域组件的门禁分类。** `components/<name>` 默认由核心行组合；`newmark2dsh/workspace-rag` 例外地是由预设行引用的嵌套包。`scripts/lib/core-rows.mjs` 的 `readPresetPluginComponents` 从根的 `exports` 与 patch 的 12 空格 `name:` 行发现这种角色；不要再写死组件名或放行所有未组合目录。`check-release-bundle.mjs` 必须同时核对两处预设行、导出映射、嵌套 manifest 版本与文件清单。
+- **子路径导出可解析性的依据。** 预设子行 `newmark2dsh/workspace-rag` 经 Node ESM 从 profile scope 按 `exports` 解析；新增预设内部插件时先在根 manifest 加导出并确认目标文件被 `files` globs 覆盖。不要改成相对路径预设行（预设嵌套 plugins 不经过 patch 插入行锚定）。
+- **工作区记忆与 MemoryLab 全局记忆是两条互不引用的存储线。** 新组件不得从 `components/memorylab` 导入私有索引/存储，也不得把自己的目录指向 `resolveRoot` 下的 `Memory Lab`；默认目录 `.newmark-rag/`、entry 文件 JSON、archive 旧版保留、派生 `index.json` 可重建。`WorkspaceRagStore` 的 `query` 在空目录只读不建目录；写操作临时文件+fsync+rename 后回读验证 revision/content，再写派生索引。
+- **检索与预算口径。** CJK 单字+二元组与 ASCII 词/标识符混合分词；标题/标签按 2x 加权进 BM25，stop term 仅在存在具体词时乘 0.15；精确短语加 4×maxIdf；每篇最多 2 段、相对 best 低于 0.15 丢弃；输出必须带 `source.path/start/end/chars`，`content.slice(start,end)===excerpt`。分段/截断导致的 `truncated`、`budget.stop_reason` 与总 `used_chars<=max_chars` 都要在门禁检查。
+- **被动推送与强制回录的真实钩子契约。** `agent/pre-step` 是 waterfall：先 `await next()`，reject/abort 原样返回，只对用户来源消息追加 `role:'user'` 参考消息；`agent/turn-stopping` 是 serial（无 next），通过 `agent.steer` 继续同轮。消息必须有 uuid `id`、`role:'user'`、`content` 与 `source:{kind:'workspace-rag',...}`；通知类 source 用 `form:'notice'` 且 summary 有界。State 用 WeakMap 按 Agent 隔离、按 `payload.turn` 重置；强制提醒最多 N 次后有 `auto:true` 兜底且不重复，abort 不写，钩子错误只 warn。
+- **README 不写版本号是机械门禁。** 本次把 README 中遗留的版本/tarball/integrity 历史移到 `VERSION.md` 与归档引用后 `verify-newmark-core-package.mjs` 才能通过；以后发布说明写进 VERSION.md，不往 README 追加版本串。
+
+### 2026-12-18 追加 · 预设职责拆分：主动工具在核心行全局注册，被动推送/强制收尾仅在 Dev/rDev
+
+- **上节的职责口径已被本条修订：** `workspace_rag_*` 五个主动工具不再由预设插件注册，改由 `packages/newmark-core/index.js` 在 `compose:true` 布局下调用 `createWorkspaceRagToolDefinitions`（来自 `lib/workspace-rag-tools.js`）并经 `ctx.effect(() => ctx.tools.register(...))` 全局注册；核心行 `inject` 增列 `'tools','workingDirectory'`。`components/workspace-rag/index.js` 只保留 `inject=['workingDirectory','systemPrompt']`、协议 section、pre-step 与 turn-stopping 钩子，不再 import schema 以外的工具构造或注册工具；预设行仍是 `newmark2dsh/workspace-rag` 且只挂 Dev/rDev。
+- **未选用预设时的验收形状：** 仅初始化全局工具定义（无预设插件）→ 五工具可 call：remember 写入工作区、query 命中、checkpoint 写入 turn 条目；没有 pre-step 监听、没有 turn-stopping 监听、没有协议 section、agent 不被 steer。专项门禁必须显式覆盖这一分支（`withPreset:false` harness），不能只测预设内路径。
+- **状态共享通过同一模块实例：** `lib/workspace-rag-tools.js` 同时被核心行与预设插件导入（同一绝对路径），`workspaceRagStateFor(agent)` 的模块级 WeakMap 与 `sessionIdOf` 是全局 checkpoint 工具与预设钩子之间的桥；预设插件不再拥有自己的轮次状态。`createWorkspaceRagRuntime` 也统一了工作区解析、store 缓存与 `REMOTE_WORKSPACE_UNSUPPORTED`。无需 `tools/result` 观测。
+- **门禁计数与版本：** 组合激活的全局工具总数 37→42；`COMPOSED_TOOL_PARTITION` 必须显式增加 `workspace_rag_: 5`；`probe-compose` 等 37 常量同步改 42；`coreOnly`（五组件全关）保留 5 个全局 workspace_rag 工具（不再断言 0），但 `compose:false` 仍断言 0 工具。0.3.122 为第一版（工具仅预设内），0.3.123 为按用户追加要求修订后的版本；版本账本两行都保留。

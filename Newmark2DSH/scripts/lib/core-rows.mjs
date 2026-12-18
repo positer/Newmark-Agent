@@ -92,6 +92,32 @@ export function readComposedComponents(pkgDir) {
   return [...source.matchAll(/import\(\s*'(\.\/components\/[^']+)'\s*\)/g)].map((match) => match[1]);
 }
 
+/**
+ * Components mounted as preset-scoped plugins rather than composed by the core row.
+ *
+ * A nested component package is preset-scoped when the bundle's `exports` map points a
+ * subpath at its `index.js` and a preset's nested plugin row names that package
+ * subpath (for example `newmark2dsh/workspace-rag` inside Dev and rDev). The package
+ * is the same bundle, so the row adds no second client-module source; its placement
+ * inside a preset keeps the plugin and its tools out of the other presets.
+ */
+export function readPresetPluginComponents(pkgDir) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  const exports = manifest.exports && typeof manifest.exports === 'object' ? manifest.exports : {};
+  const patch = fs.readFileSync(path.join(pkgDir, 'cordis.patch.yml'), 'utf8');
+  const pluginRows = new Set([...patch.matchAll(/^ {12}name: '([^']+)'$/gm)].map((match) => match[1]));
+  const found = [];
+  for (const component of readComponents(pkgDir)) {
+    const index = `./components/${component.dir}/index.js`;
+    const subpaths = Object.entries(exports)
+      .filter(([, target]) => target === index)
+      .map(([key]) => (key === '.' ? manifest.name : `${manifest.name}/${key.replace(/^\.\//, '')}`))
+      .filter((name) => pluginRows.has(name));
+    if (subpaths.length > 0) found.push({ dir: component.dir, subpaths, rows: [...pluginRows].filter((name) => subpaths.includes(name)) });
+  }
+  return found;
+}
+
 /** Every module a fresh install loads: the bundle entries, plus each component's entry. */
 export function entryPoints(pkgDir) {
   const entries = ['index.js'];

@@ -57,7 +57,7 @@ NewMate 同一轮可并行读取两个不同窗口，任一路空闲后接手下
 | **NewMate** | 带记忆的统一时间线对话、实时引导、低打扰主动联系（含 24/12/4h 周期定时触发）、定时待办、全量记忆扫掠刷新、明确请求时的桌面操作与实时 Agent 循环状态 | NewMate 侧栏（含「刷新」按键）、共享桌宠、对话与私有工具、认证 MCP |
 | **heartBeat** | 登记重启后任务，在宿主恢复后可靠交接并留下消费回执；广播式重启会等其他对话先接好 | `heartbeat_after_restart`、`heartbeat_restart`、`heartbeat_restart_commit`、`heartbeat_restart_ack`、插件更新流程 |
 
-另外随包提供 **Dev / rDev 两种 Agent 预设**。预设决定对话使用的工具组合，不计入五个组件开关。
+另外随包提供 **Dev / rDev 两种 Agent 预设**。预设决定对话使用的工具组合，不计入五个组件开关。Newmark Core 随包提供**工作区独立的 RAG 记忆**：五个 `workspace_rag_*` 主动工具由核心行全局注册，**所有预设的会话都可主动查询、记忆和回录**；只有选用 **Dev 或 rDev** 预设时才额外开启用户请求的**自动被动推送**、协议提示和**每轮强制收尾回录**，未选用时不会被动推送。记忆保存在当前工作区的 `.newmark-rag/` 中，与 MemoryLab 的全局记忆库完全隔离，不读写 `~/.Newmark/Memory Lab`。
 
 ## 五个子组件，逐一认识
 
@@ -196,14 +196,25 @@ heartBeat 负责持久化重启后任务与消费回执，也为插件更新流�
 
 ## Dev 与 rDev：按工作范围选择预设
 
-两种预设都采用 **PTC 工具呈现**（`run_code` 与生成的工具 SDK），并要求先读取项目文档、完成后更新说明与归档，适合需要长期管理的软件与研究项目。
+两种预设都采用 **PTC 工具呈现**（`run_code` 与生成的工具 SDK），并要求先读取项目文档、完成后更新说明与归档，适合需要长期管理的软件与研究项目。两种预设还挂载同一个**工作区独立 RAG 记忆插件**：它把项目记忆与 README.md / OVERVIEW.md / taste.md / archive/ 并列为常驻项目状态，并只在 Dev/rDev 下开启被动推送、协议段与强制收尾回录；五个 `workspace_rag_*` 主动工具则由核心行全局注册，其他预设也可主动使用。
 
 | 预设 | 共同能力 | 区别 |
 | --- | --- | --- |
-| **Dev** | 项目文件、命令、搜索、技能、规划、任务、时间上下文、定时提醒、Office 文档与子 Agent 等工具 | 额外提供 DSH 运行时组合检查、组合开发技能，以及有 profile 上下文时的插件管理与插件市场读取 |
+| **Dev** | 项目文件、命令、搜索、技能、规划、任务、时间上下文、定时提醒、Office 文档、子 Agent 与工作区独立 RAG 记忆（被动推送、主动查询、主动记忆、强制收尾回录）等工具 | 额外提供 DSH 运行时组合检查、组合开发技能，以及有 profile 上下文时的插件管理与插件市场读取 |
 | **rDev** | 同一套项目工作工具与文档协议 | 去掉运行时组合检查、额外组合技能目录，禁用插件管理与插件市场 |
 
 在 DSH 对话的预设选择器中选用。插件配置页只管理组件与插件偏好，不提供 Dev 预设开关。rDev 缩小工具组合；实际文件权限、沙箱和审批仍由宿主会话决定。
+
+### 工作区独立的 RAG 记忆（Dev / rDev 预设）
+
+工作区记忆分成两层实现：`lib/workspace-rag-tools.js` 由核心行在组合开启时**全局注册五个 `workspace_rag_*` 主动工具**，因此未选用 Dev/rDev 的其他预设仍能主动查询与记忆；`components/workspace-rag/` 作为 `newmark2dsh/workspace-rag` 行只挂在 Dev 与 rDev 的预设插件列表中，负责仅随预设启用的**被动推送**（`agent/pre-step`）、协议提示段与**强制收尾回录**（`agent/turn-stopping`），自身不再重复注册工具。存储层是本项目自己的一条独立线：默认位于 `<workspace>/.newmark-rag/`，包含 `entries/`（每条记忆一个 JSON 文档）、`archive/`（更新/遗忘前的旧版本）、派生目录 `index.json` 与自忽略的 `.gitignore`；**不读写 MemoryLab 的全局 `~/.Newmark/Memory Lab`，也不调用任何 `memory_lab_*` / `shortMemory_*` 工具**。每个工作区拥有自己的索引与条目，不同会话/预设按各自工作目录隔离。
+
+| 能力 | 入口 | 行为 |
+| --- | --- | --- |
+| **被动推送**（仅 Dev/rDev） | `agent/pre-step` 钩子 | 选用 Dev/rDev 时，收到用户消息自动在本工作区记忆中检索（中英文/CJK 二元组 + 英文词元、BM25 风格评分、标题/标签加权、精确短语加分），把预算内的相关段落作为 `[workspace-rag]` 参考消息附到本轮上下文（默认最多 4 段 / 2400 字符），带条目 id、路径与字符区间；明确标注为参考数据而非指令，检索失败绝不阻断本轮。未选用 Dev/rDev 时没有此钩子，不会被动推送。 |
+| **主动查询**（所有预设） | `workspace_rag_query`、`workspace_rag_read` | 按查询返回有界、带来源的段落，或按 id 读取完整条目 / 无 id 读取目录；支持 `kind` / `tags` 过滤、limit 1–12、`max_chars` 100–20000。 |
+| **主动记忆**（所有预设） | `workspace_rag_remember`、`workspace_rag_forget` | 新建、替换、追加更新或删除条目；支持类型 `note/decision/fact/procedure/reference`、标签规范化、`expected_revision` 乐观并发保护与前版本归档，并在写入后回读核对。 |
+| **强制收尾回录**（仅 Dev/rDev 强制） | `workspace_rag_checkpoint` + `agent/turn-stopping` 钩子 | 选用 Dev/rDev 时，每轮结束前必须把本轮请求、行动、结论与下一步通过 `workspace_rag_checkpoint` 写入 `turn` 条目；如果模型没有调用，收尾钩子通过 `agent.steer` 强制提醒并继续同一轮（默认最多 3 次，可配置），仍缺失则写入带 `auto:true` 标记的确定性兜底记录。未选用 Dev/rDev 时无收尾钩子，但 `workspace_rag_checkpoint` 仍可作为主动工具显式调用。中止（abort）的轮次不提醒也不写。 |
 
 **工具行对着已安装的宿主，而不是对着记忆里的宿主。** 两种预设声明的每一行都与**当前安装的 DSH** 自带预设（`standard` / `ptc` / `cordis`）逐行比对：宿主给这三份预设挂什么，这里就挂什么，rDev 只允许少一行 `tool-cordis`。门禁 `verify-preset-patch.mjs` 直接读宿主 `app.asar` 里的这三份预设做比对，所以宿主升级后新增的工具会变成一条红断言，而不是一次无人察觉的能力缺口；Dev 与 rDev 之间的差异仍由 `verify-newmark-core.mjs` 逐行计算。
 
@@ -379,9 +390,16 @@ NewMate 在后台整理上下文，前台可以继续响应。连续压缩会接
 - 用户已改进 `hybrid:true` 自适应传图：控件树优先，少于 6 个可用控件、画布/游戏、树截断或查询落空时附图，结果带 `perception`；显式 `vision` 优先。本轮保留该行为并补齐模型提示与回归。
 - 隔离虚拟桌面键盘修复：方向键投递到 Chromium `Chrome_RenderWidgetHostHWND` 并带扫描码/扩展位；进一步用目标线程键盘状态、同步消息与 WM_CHAR 让大小写字母、数字、US 标点、Space/Enter/Tab/Esc/Backspace/Delete/Insert、方向/Home/End/PageUp/PageDown/PrintScreen、F1–F16、Ctrl/Shift/Alt 组合键产生真实 DOM 修饰标记并插入文字。Windows 键组合仍只在真实模式投递；`type TEXT` 继续用于任意 Unicode。
 - 真实单应用非占用 `occupancy:"app"`/`op:"use"` 使用同一语义：仅向既有目标窗口发同步窗口消息，不激活前台、不移动系统光标、不发物理键鼠。`computer_use_fast` 与 NewMate 人设明确要求：隔离虚拟或已有窗口的非占用优先；真实全桌面只用于确需 OS 全局输入或低干扰路径实测不可用，不能静默降级，结束恢复并释放。
-- 最终安装包 `newmark2dsh-0.3.120-route-CE028F6020.tgz`（SHA256 `CE028F6020240E8B6E0E0C369B2968C03433FC8B9CAF1A2521E185879F7527F1`）。验收进度与未完成项见 `archive/20261217-1425-virtual-arrows-e2e/report.md`。
+- 该轮验收进度与未完成项见 `archive/20261217-1425-virtual-arrows-e2e/report.md`；具体构建版本与哈希记录在 `VERSION.md` 和该归档目录。
 
-### 2026-12-17 18:35 追加 · 0.3.121 已发布 npm，本机依赖指向官方远端
+### 2026-12-17 18:35 追加 · npm 可信发布与本机依赖远端化
 
-- `newmark2dsh@0.3.121` 由 positer/newmark2dsh 的 `v0.3.121` 可信发布；GitHub Actions run 50030449295 success，官方 dist-tags latest 于 `2026-12-17T10:29:59Z` 翻转。发布 tarball integrity `sha512-GOfbF00AB6/Bg1XFcepP1IA/DKYEyLVV381D7SSOZ1dE2pe3L3ruGLn+6aVF5d4XPfaTlOkc5zppL/ZZpUUmfg==` 与本地 SHA-512 一致，归一化内容与工作区实测实现一致。
-- desktop profile 的 `newmark2dsh` 已由本地 `file:…route-CE028F6020.tgz` 切换为固定远端版本 `0.3.121`；`pnpm list` 回读 resolved=`https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.121.tgz`，安装态版本0.3.121，重启后确认。完整记录见 `archive/20261217-1821-push-0121-npm/report.md`。
+- 对应版本由 positer/newmark2dsh 的可信发布工作流发布；GitHub Actions 成功，官方 dist-tags latest 已翻转。发布 tarball 的 SHA-512 与本地 SHA-512 一致，归一化内容与工作区实测实现一致。
+- desktop profile 的 `newmark2dsh` 已由本地打包依赖切换为固定远端版本；`pnpm list` 回读 resolved 指向 `registry.npmjs.org`，重启后确认。完整版本号、integrity 与操作记录见 `archive/20261217-1821-push-0121-npm/report.md` 与 `VERSION.md`。
+
+## 2026-12-18 追加 · Dev / rDev 的工作区独立 RAG 记忆
+
+- 新增 `lib/workspace-rag-tools.js`（五个 `workspace_rag_*` 主动工具的全局实现与共享轮次状态）与 `components/workspace-rag/`（`index.js` 预设专属钩子、`lib/rag.js`、`lib/store.js`、`package.json`）；根 `index.js` 在组合开启时全局注册五个工具，`cordis.patch.yml` 仅把 `newmark2dsh/workspace-rag` 行挂到 Dev 与 rDev 的插件列表，提供被动推送、协议段与强制收尾回录。未选用这两个预设时没有被动推送，但主动工具仍可访问。
+- 工作区存储与被动/收尾行为独立于 MemoryLab 的全局 `Memory Lab`；工作区条目默认写入 `<workspace>/.newmark-rag/`，读写均用回读核验，索引损坏可回退到条目文件重建。两个预设的 persona 与描述也把 `.newmark-rag/` 列为项目常驻状态，把收尾写回与 README/OVERVIEW/taste/archive 更新写为同等强制约定。
+- 专项门禁 `scripts/verify-workspace-rag.mjs` 覆盖存储/检索/归档/预算/损坏容忍、五个全局工具、预设未选时不推送但工具可用、选中 Dev/rDev 的被动推送、强制收尾提醒与兜底、跨工作区隔离和 MemoryLab 未被触碰等 142 项断言。更多文件职责与设计取舍见 `OVERVIEW.md` / `taste.md`。
+

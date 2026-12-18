@@ -42,6 +42,25 @@ for (const name of ['newmark2dsh-memorylab', 'newmark2dsh-computeruse', 'newmark
 }
 console.log(`  ok   no dependencies, no file: specifier, and exactly ${rows.length} rows: ${rows.join(', ')}`);
 
+// Workspace RAG is a preset-scoped plugin: one row inside Dev and one inside rDev, exported by
+// the same package so the preset loader's bare-specifier resolution finds it from the profile.
+const workspaceRagRows = (patch.match(/^ {12}name: 'newmark2dsh\/workspace-rag'$/gm) || []).length;
+if (workspaceRagRows !== 2) bad(`expected the workspace-rag row in both presets, found ${workspaceRagRows}`);
+if (root.exports?.['./workspace-rag'] !== './components/workspace-rag/index.js') {
+  bad('bundle package.json must export ./workspace-rag to ./components/workspace-rag/index.js');
+}
+const workspaceRagManifestPath = path.join(repo, 'components', 'workspace-rag', 'package.json');
+if (!fs.existsSync(workspaceRagManifestPath)) {
+  bad('missing components/workspace-rag/package.json');
+} else {
+  const workspaceRagManifest = JSON.parse(fs.readFileSync(workspaceRagManifestPath, 'utf8'));
+  if (workspaceRagManifest.dsh?.client !== undefined) bad('workspace-rag declares dsh.client');
+  if (workspaceRagManifest.version !== root.version) {
+    bad(`workspace-rag manifest version ${workspaceRagManifest.version} differs from bundle ${root.version}`);
+  }
+  console.log('  ok   workspace-rag preset plugin (Dev/rDev row, export and manifest)');
+}
+
 for (const file of [
   'index.js',
   'client.js',
@@ -65,6 +84,10 @@ for (const file of [
   'components/agent-api/component.js',
   'components/agent-api/lib/loop.js',
   'components/agent-api/lib/core-model.js',
+  'lib/workspace-rag-tools.js',
+  'components/workspace-rag/index.js',
+  'components/workspace-rag/lib/rag.js',
+  'components/workspace-rag/lib/store.js',
 ]) {
   if (!fs.existsSync(path.join(repo, file))) bad(`missing ${file}`);
 }

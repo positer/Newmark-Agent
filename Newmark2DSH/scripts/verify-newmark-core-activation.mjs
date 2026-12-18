@@ -108,6 +108,13 @@ const TOOL_NAMES = {
   ],
   computerUse: ['computer_use_fast'],
   agentApi: ['agent_api_state', 'agent_api_catalog', 'agent_api_tool', 'agent_api_send'],
+  workspaceRag: [
+    'workspace_rag_query',
+    'workspace_rag_read',
+    'workspace_rag_remember',
+    'workspace_rag_forget',
+    'workspace_rag_checkpoint',
+  ],
 };
 
 try {
@@ -130,13 +137,14 @@ try {
     both.rows.map((row) => `${row.key}:${row.origin}`).join(', '),
   );
   check(
-    'the five components register thirty-seven tools on a legacy host',
-    both.tools.size === 37,
+    'the five components and the core row register forty-two tools on a legacy host',
+    both.tools.size === 42,
     `registered: ${[...both.tools.keys()].join(', ')}`,
   );
   for (const name of TOOL_NAMES.memoryLab) check(`MemoryLab registers ${name}`, both.tools.has(name));
   for (const name of TOOL_NAMES.computerUse) check(`ComputerUse registers ${name}`, both.tools.has(name));
   for (const name of TOOL_NAMES.agentApi) check(`agent-api registers ${name}`, both.tools.has(name));
+  for (const name of TOOL_NAMES.workspaceRag) check(`the core row registers global active tool ${name}`, both.tools.has(name));
   const provider = { providerName: undefined };
   const recent = await mountCore({ packagesDir, root: LIVE_ROOT, services: { computerUse: provider } });
   const fastCu = recent.tools.get('computer_use_fast');
@@ -250,7 +258,11 @@ try {
     root: LIVE_ROOT,
     components: { memoryLab: false, computerUse: false, agentApi: false, newMate: false, heartBeat: false },
   });
-  check('the core row alone registers no tools', coreOnly.tools.size === 0, `registered: ${coreOnly.tools.size}`);
+  check(
+    'the core row alone keeps exactly its five global workspace RAG active tools when every component is off',
+    coreOnly.tools.size === 5 && TOOL_NAMES.workspaceRag.every((name) => coreOnly.tools.has(name)),
+    `registered: ${[...coreOnly.tools.keys()].join(', ')}`,
+  );
   check('the core row alone injects only its own global', coreOnly.taps.length === 1 && coreOnly.globals().memoryLab === undefined);
   check(
     'the core row alone serves no component route either',

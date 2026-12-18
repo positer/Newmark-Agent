@@ -1,5 +1,12 @@
 # Newmark Agent Overview
 
+## 2026-12-18 · 工作区独立 RAG 记忆（全局主动工具 + Dev/rDev 专属被动推送/强制收尾；Newmark2DSH 0.3.123）
+
+- 按要求调整装配：五个 `workspace_rag_*` 主动工具（query/read/remember/forget/checkpoint）由 `Newmark2DSH/packages/newmark-core/index.js` 在组合开启时全局注册（所有预设可主动调用）；只有选用 Dev/rDev 预设时才挂载 `newmark2dsh/workspace-rag` 预设插件，开启 `agent/pre-step` 被动推送、协议提示段与 `agent/turn-stopping` 强制每轮收尾回录（3 次有界提醒 + `auto:true` 确定性兜底）。未选用时无被动推送/自动收尾，但主动工具照常可用。
+- 数据按工作区隔离在 `<workspace>/.newmark-rag/`（entries/archive/派生 index.json/自忽略 .gitignore），不读写 MemoryLab 全局 `~/.Newmark/Memory Lab`；`cordis.patch.yml` 两个预设各多一行 `workspace-rag`，`package.json` 新增 `./workspace-rag` 导出；核心行在 `compose:true` 时全局注册 42 个工具（新增 5 个 workspace_rag_*）。0.3.122 为前一本机构建，0.3.123 为最终实现。
+- 新增 `Newmark2DSH/scripts/verify-workspace-rag.mjs` 142 项断言全部通过；更新 `verify-preset-patch.mjs`、`verify-newmark-core.mjs`、`verify-newmark-core-activation.mjs`、`verify-memorylab-tools.mjs`、`probe-compose.mjs`、`verify-newmark-core-package.mjs`、`scripts/lib/core-rows.mjs`、`check-release-bundle.mjs`；记录见 [Newmark2DSH 本轮概览](Newmark2DSH/OVERVIEW.md) 与 [操作归档](Newmark2DSH/archive/20261218-154747-workspace-rag/report.md)。
+
+
 ## 2026-12-17 · dev-0.6.9 跨平台发布与 CI
 
 - Desktop/Android/VERSION 绑定 0.6.9；发布工作流新增 `build-macos`（`macos-15` arm64），通过 `dist:mac --publish never` 编译/打包未签名 DMG，仅作 CI 产物。

@@ -31,6 +31,7 @@ NewMate 在开启陪伴时按本地时段显示问候，文案随日期轮换。
 | **Agent API** | 用统一接口发现工具、派发工具、调用授权模型完成一次 Agent 运行 |
 | **NewMate** | 按任务召回长期记忆的对话、稳定核心记忆（5k 上限）、先通读工作区变动再提醒的低打扰主动联系、定时待办、自己刷新与管理会话；用户发起的轮次还能在宿主权限与沙箱内调用宿主的文件、命令与网页工具（宿主自身没有 shell 工具时退回内置 `newmate_shell`，按平台从 PowerShell 7 → 5.1 → cmd 或 bash → sh 选择），主动检查轮次不带这些工具；DSH 本体对话可用异步 `newmate_chat` 转达并取回回答，NewMate 会把这类输入与页面聊天、微信区分标注为「DSH 对话」；纯社交和低风险普通对话可走只读轻量路由，请求实际工作时保留完整工具 |
 | **heartBeat** | 登记重启后任务，在宿主恢复后可靠交接并留下消费回执 |
+| **工作区 RAG 记忆（Dev / rDev 预设）** | 每个工作区在自己的 `.newmark-rag/` 中保存独立记忆，不读写 MemoryLab 的全局 `~/.Newmark/Memory Lab`。`workspace_rag_query` / `workspace_rag_read` / `workspace_rag_remember` / `workspace_rag_forget` / `workspace_rag_checkpoint` 五个主动工具对所有预设的会话可用；只有选用 Dev 或 rDev 预设时才启用用户请求的自动被动推送、协议提示与每轮强制收尾回录，未选用时不会被动推送 |
 
 写法、配置页、版本管理与更新说明在 [Newmark2DSH 产品页](Newmark2DSH/README.md)；完整文件树与实现记录见 [OVERVIEW.md](Newmark2DSH/OVERVIEW.md) 与 [维护约定](Newmark2DSH/taste.md)。
 

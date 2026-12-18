@@ -154,7 +154,7 @@ taps.length = 0;
 
   // Composition loads the components with a dynamic import, so the registration lands
   // after apply() returns. Waiting is the honest way to observe it.
-  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==42&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
 
   const names = [...tools.keys()].sort();
   check(
@@ -173,8 +173,8 @@ taps.length = 0;
     names.join(', '),
   );
   check(
-    'the five components register 37 global tools',
-    names.length === 37,
+    'the five components and the core row register 42 global tools',
+    names.length === 42,
     `${names.length}: ${names.join(', ')}`,
   );
   check(
@@ -249,7 +249,7 @@ let controlRouteShape = null;
 {
   const root = makeCtx();
   core.apply(root, { root: process.env.TEMP, compose: true });
-  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==42&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
 
   // The live routes this ONE composition registered, read before the toggle sequence below
   // adds and retires a MemoryLab route of its own. Read here rather than at the end of the
@@ -282,7 +282,7 @@ let controlRouteShape = null;
 
   const on = await callRoute(route, 'POST', { component: 'memoryLab', enabled: true });
   check('turning MemoryLab back on answers ok', on.json?.ok === true, JSON.stringify(on.json));
-  for(let attempt=0;tools.size!==37&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+  for(let attempt=0;tools.size!==42&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,50));
   const afterOn = [...tools.keys()].filter((n) => n.startsWith('memory_lab_')).length;
   check('turning MemoryLab back on restores its nine tools', afterOn === 9, `${afterOn}`);
 

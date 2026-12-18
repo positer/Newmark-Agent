@@ -520,21 +520,26 @@ if (host === null) {
   ];
   const unresolved = [];
   const unexported = [];
+  const missingTarget = [];
   const subpathRows = [];
+  const ownManifestText = fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8');
+  const ownManifest = JSON.parse(ownManifestText);
+  const ownPackageName = ownManifest.name;
   for (const preset of presets) {
     for (const row of presetRows(preset.row?.config?.plugins)) {
       const { packageName, subpath } = rowNameParts(row.name);
-      if (!host.has(`/dsh/node_modules/${packageName}/package.json`)) {
+      let manifest = null;
+      if (packageName === ownPackageName) {
+        manifest = ownManifestText;
+      } else if (host.has(`/dsh/node_modules/${packageName}/package.json`)) {
+        manifest = host.read(`/dsh/node_modules/${packageName}/package.json`);
+      }
+      if (manifest === null) {
         unresolved.push(`${preset.id}:${row.id} -> ${packageName}`);
         continue;
       }
       if (subpath === '') continue;
       subpathRows.push(`${preset.id}:${row.id} -> ${row.name}`);
-      const manifest = host.read(`/dsh/node_modules/${packageName}/package.json`);
-      if (manifest === null) {
-        unexported.push(`${preset.id}:${row.id} -> ${packageName} has no package.json`);
-        continue;
-      }
       let exportsMap;
       try {
         exportsMap = JSON.parse(manifest).exports;
@@ -546,10 +551,16 @@ if (host === null) {
         typeof exportsMap === 'object' &&
         (exportsMap[`./${subpath}`] !== undefined || exportsMap[subpath] !== undefined);
       if (!declared) unexported.push(`${preset.id}:${row.id} -> ${row.name} is not an export`);
+      if (packageName === ownPackageName && declared) {
+        const target = exportsMap[`./${subpath}`] ?? exportsMap[subpath];
+        if (typeof target === 'string' && !fs.existsSync(path.join(pkgDir, target))) {
+          missingTarget.push(`${preset.id}:${row.id} -> ${row.name} exports missing file ${target}`);
+        }
+      }
     }
   }
   check(
-    'every plugin row either preset declares names a package the installed host ships',
+    'every plugin row either preset declares names a package the installed host ships or this bundle itself',
     unresolved.length === 0,
     `a row whose package is absent fails the whole preset mount and the registry reports the preset broken; unresolved: ${unresolved.join(', ') || 'none'}`,
   );
@@ -557,6 +568,11 @@ if (host === null) {
     `every subpath row is an export of its package (${subpathRows.length} rows)`,
     unexported.length === 0,
     `unresolved subpaths: ${unexported.join(', ') || 'none'} — checked against each package's own \`exports\` map`,
+  );
+  check(
+    'a subpath row naming this bundle points at a file the package actually ships',
+    missingTarget.length === 0,
+    missingTarget.join(', ') || 'none',
   );
   /* The `tool-presentation` row is the one row in these presets whose mount can fail for a
    * reason that is not its package: a PTC mode needs a TypeScript PTC runtime, and the

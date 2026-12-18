@@ -1,5 +1,14 @@
 # Newmark Agent Overview
 
+## 2026-12-18 · Newmark2DSH 0.3.123 发布、npm latest 与本地依赖远端化
+
+- 主仓 master 提交 `427226c2` 已推送 `origin`（positer/Newmark-Agent），`git ls-remote origin refs/heads/master` 回读同哈希。
+- 发布仓 positer/newmark2dsh：`sync-release-repo.mjs Newmark2DSH Newmark2DSH/dist/newmark2dsh-repo` 复制 154 文件、变更 13；`check-release-bundle.mjs` GUARD PASSES；提交 `4f156fe`，注解 tag `v0.3.123`（tag object `353612ec…`，peeled=`4f156fe…`），push `origin main` 与 `v0.3.123` 成功，远端 main 与 tag 读回一致。
+- GitHub Actions [run 50256583614](https://github.com/positer/newmark2dsh/actions/runs/50256583614) 于 08:25:04Z 创建；Publish 步骤成功，最终 `completed/success`（08:29:43Z）；`npm-latest-monitor.log` 在 08:29:46Z 首次读到 npm `latest=0.3.123`。
+- 官方 registry metadata（`official-metadata.json`）：version `0.3.123`、gitHead `4f156fe5d26f3a14a4b8be7505134735b7bc5058`、tarball `https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.123.tgz`、shasum `7295322c676fb0eeaf4f8fa0dc7f47c1adb8cb44`、integrity `sha512-Xiz2Qjh4Vazyd5tohce6tuAch8TQwLIzUEm5qM5JTHc1IhxU+JAREQTqC7A5OX+fNitCmrRfHyOdoUt4ZA/fVQ==`。下载 tarball 1585746 bytes，SHA256 `72E2A744…`、SHA512 与 integrity 一致；解包后 `index.js`、`package.json`、`cordis.patch.yml`、`lib/workspace-rag-tools.js`、`components/workspace-rag/*` 与工作区实现 LF 归一化 SHA256 相同（本地 tarball 与官方 tarball 字节/哈希不同，原因是发布仓规范化换行，不能拿本地 tgz 哈希冒充官方哈希）。
+- desktop profile：`newmark2dsh` 依赖由本地 `file:…newmark2dsh-0.3.123-workspacerag-6BD2B2563E.tgz` 改为注册表固定版本 `0.3.123`；`pnpm install --no-frozen-lockfile --registry=https://registry.npmjs.org` exit0（Done in 7.7s）；`pnpm list newmark2dsh --depth 0 --json` 回读 version `0.3.123`、resolved `https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.123.tgz`、path `.pnpm/newmark2dsh@0.3.123/node_modules/newmark2dsh`；pnpm-lock 的 resolution.integrity 与官方一致；安装关键文件与官方解包 SHA256 相同。pnpm-workspace.yaml 的 6 个 scoped 条目保持双引号。
+- 完整记录与证据见 `Newmark2DSH/archive/20261218-162526-push-0123-npm/`（`report.md`、`official-metadata.json`、`newmark2dsh-0.3.123.tgz`、`official-extract/`、`npm-latest-monitor.log`、`github-run.json`、`pnpm-list.json`、`before/`、`after/`）。
+
 ## 2026-12-18 · 工作区独立 RAG 记忆（全局主动工具 + Dev/rDev 专属被动推送/强制收尾；Newmark2DSH 0.3.123）
 
 - 按要求调整装配：五个 `workspace_rag_*` 主动工具（query/read/remember/forget/checkpoint）由 `Newmark2DSH/packages/newmark-core/index.js` 在组合开启时全局注册（所有预设可主动调用）；只有选用 Dev/rDev 预设时才挂载 `newmark2dsh/workspace-rag` 预设插件，开启 `agent/pre-step` 被动推送、协议提示段与 `agent/turn-stopping` 强制每轮收尾回录（3 次有界提醒 + `auto:true` 确定性兜底）。未选用时无被动推送/自动收尾，但主动工具照常可用。

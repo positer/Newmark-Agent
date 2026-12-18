@@ -2018,3 +2018,10 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 - **未选用预设时的验收形状：** 仅初始化全局工具定义（无预设插件）→ 五工具可 call：remember 写入工作区、query 命中、checkpoint 写入 turn 条目；没有 pre-step 监听、没有 turn-stopping 监听、没有协议 section、agent 不被 steer。专项门禁必须显式覆盖这一分支（`withPreset:false` harness），不能只测预设内路径。
 - **状态共享通过同一模块实例：** `lib/workspace-rag-tools.js` 同时被核心行与预设插件导入（同一绝对路径），`workspaceRagStateFor(agent)` 的模块级 WeakMap 与 `sessionIdOf` 是全局 checkpoint 工具与预设钩子之间的桥；预设插件不再拥有自己的轮次状态。`createWorkspaceRagRuntime` 也统一了工作区解析、store 缓存与 `REMOTE_WORKSPACE_UNSUPPORTED`。无需 `tools/result` 观测。
 - **门禁计数与版本：** 组合激活的全局工具总数 37→42；`COMPOSED_TOOL_PARTITION` 必须显式增加 `workspace_rag_: 5`；`probe-compose` 等 37 常量同步改 42；`coreOnly`（五组件全关）保留 5 个全局 workspace_rag 工具（不再断言 0），但 `compose:false` 仍断言 0 工具。0.3.122 为第一版（工具仅预设内），0.3.123 为按用户追加要求修订后的版本；版本账本两行都保留。
+
+### 2026-12-18 追加 · 0.3.123 npm 可信发布与远端依赖切换
+
+- **发布仓与主仓是两次独立提交/推送。** 主仓推 feature 提交 `427226c2`；发布仓先 `sync-release-repo.mjs Newmark2DSH Newmark2DSH/dist/newmark2dsh-repo` 再 `check-release-bundle.mjs` 跑 GUARD PASSES，提交后用 annotated tag（`v<package version>`）触发 publish.yml。tag 携带的 peeled commit 必须与发布仓 main 当前提交一致；用 `git ls-remote` 回读远端 main 与 tag（含 `^{}` 解引用）作证。
+- **npm latest 以官方 registry 直读为准。** 监控同时查 GitHub Actions run 状态与 `npm view newmark2dsh dist-tags --json`；Publish 步骤成功不等于 latest 已翻转（本次 Publish success 后仍等待 Verify official latest，约 08:29:46Z latest 才从 0.3.121 变为 0.3.123）。把带有 run id/conclusion/head_sha 的 GitHub run JSON 与完整 monitor.log 一并归档。
+- **官方 tarball 与本地 tarball 哈希会不同。** 发布仓 checkout 的 LF 规范化改变打包字节；用官方 `dist.integrity`（SHA512）/`dist.shasum` 核对下载物，并用解包后与工作区逐文件 LF 归一化 SHA256 比对证明实现一致。本次官方 integrity `sha512-Xiz2Qjh…`，本地 file tgz 为 `sha512-6QE/c6cn…`，归一化内容 EQUAL；不得把本地 tgz SHA256 写成官方发布物哈希。
+- **切远端依赖要同时核对 resolved、path、lock integrity 与 YAML 引号。** profile package.json 只将 `newmark2dsh` 从 `file:…tgz` 改为 `0.3.123`（保留既有 link: 子组件条目），`pnpm install --no-frozen-lockfile --registry=https://registry.npmjs.org` 后从 profile 目录运行 `pnpm list newmark2dsh --depth 0 --json`（pnpm 11.11 不接受 `--depth0`）；核对 resolved registry URL、`.pnpm/newmark2dsh@0.3.123/` 路径、lock resolution.integrity==官方 integrity、安装文件与官方解包 SHA256 相等；重启或 pnpm 后再次检查 `pnpm-workspace.yaml` 的 `@deepseek-ai/...` 条目并用双引号包裹。

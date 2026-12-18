@@ -2281,3 +2281,9 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - 五个 `workspace_rag_*` 主动工具不随预设开关：由核心行 `index.js` 在 `config.compose === true` 时全局注册（`ctx.effect(() => ctx.tools.register(definition))`），任何预设/会话都可显式调用；未选 Dev/rDev 时 `workspace_rag_query/read/remember/forget/checkpoint` 必须仍可用。预设插件自身不注册任何工具，避免同名重复。
 - 全局工具与预设钩子共用同一 `lib/workspace-rag-tools.js` 模块：`createWorkspaceRagRuntime` 统一工作区解析/store 缓存/远程主机拒绝；`workspaceRagStateFor(agent)` 用模块级 WeakMap 共享轮次状态，使全局 `workspace_rag_checkpoint` 成功后预设收尾钩子能读到 `checkpointedTurn`。预设插件不再依赖 `tools` 服务（inject 仅 `workingDirectory/systemPrompt`）；store 目录固定 `.newmark-rag`，避免全局工具与预设插件 Config 的目录不一致。
 - 工具数上限会随核心行全局工具增长：组合激活从 37→42（新增 `workspace_rag_*` 五个），记忆工具回归分区显式加入 `workspace_rag_: 5`；六组件全关后核心行仍保留这 5 个全局工具（它们不属于可切换组件）；`compose:false` 的核心行仍不注册任何工具。
+
+## 2026-12-18 · 发布远端切换与 pnpm 实测口径
+
+- **发布物哈希要按发布物本身量。** 发布仓的文件会被 Git 规范化为 LF，`npm pack` 出来的官方 tarball 与工作区本地 `npm pack` 的字节/SHA256/SHA512 可以不同；不能拿本地 tgz 哈希当官方证据。应以 registry metadata 的 `dist.integrity`/`shasum`/`gitHead` 核对下载的官方 tarball，再把官方解包文件与工作区逐文件按 LF 归一化 SHA256 比对。
+- **pnpm 11.11 的命令行口径。** `pnpm list newmark2dsh --depth0` 报 `Unknown option: 'depth0'`，必须在 profile 目录运行 `pnpm list newmark2dsh --depth 0 --json`；再从返回的 `resolved`/`path` 确认已指向 `https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.123.tgz` 与 `.pnpm/newmark2dsh@0.3.123/node_modules/newmark2dsh`，并核对 lockfile 的 resolution.integrity。
+- **切远端依赖的固定步骤。** 先把 profile `package.json` 的 `newmark2dsh` 从 `file:…tgz` 改为固定版本字符串（保留 `newmark2dsh-computeruse`/`newmark2dsh-memorylab` 既有 link: 条目），确保 `pnpm-workspace.yaml` 的 `@deepseek-ai/...` 条目有双引号，再运行 `pnpm install --no-frozen-lockfile --registry=https://registry.npmjs.org`；安装后若 YAML 被重写则重新加引号并保存 before/after。

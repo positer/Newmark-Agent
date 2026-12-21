@@ -57,7 +57,7 @@ NewMate 同一轮可并行读取两个不同窗口，任一路空闲后接手下
 | **NewMate** | 带记忆的统一时间线对话、实时引导、低打扰主动联系（含 24/12/4h 周期定时触发）、定时待办、全量记忆扫掠刷新、明确请求时的桌面操作与实时 Agent 循环状态 | NewMate 侧栏（含「刷新」按键）、共享桌宠、对话与私有工具、认证 MCP |
 | **heartBeat** | 登记重启后任务，在宿主恢复后可靠交接并留下消费回执；广播式重启会等其他对话先接好 | `heartbeat_after_restart`、`heartbeat_restart`、`heartbeat_restart_commit`、`heartbeat_restart_ack`、插件更新流程 |
 
-另外随包提供 **Dev / rDev 两种 Agent 预设**。预设决定对话使用的工具组合，不计入五个组件开关。Newmark Core 随包提供**工作区独立的 RAG 记忆**：五个 `workspace_rag_*` 主动工具由核心行全局注册，**所有预设的会话都可主动查询、记忆和回录**；只有选用 **Dev 或 rDev** 预设时才额外开启用户请求的**自动被动推送**、协议提示和**每轮强制收尾回录**，未选用时不会被动推送。记忆保存在当前工作区的 `.newmark-rag/` 中，与 MemoryLab 的全局记忆库完全隔离，不读写 `~/.Newmark/Memory Lab`。
+另外随包提供 **Dev / rDev 两种 Agent 预设**。预设决定对话使用的工具组合，不计入五个组件开关。Newmark Core 随包提供**工作区独立的 RAG 记忆**：五个 `workspace_rag_*` 主动工具由核心行全局注册，**所有预设的会话都可主动查询、记忆和回录**；只有选用 **Dev 或 rDev** 预设时才额外开启用户请求的**自动被动推送**、**思考期自主召回**（续步时从新提交的推理/可见文本检索，带置信门控、去重与每轮上限）、协议提示和**每轮强制收尾回录**，未选用时不会被动推送或自主召回。检索使用 ICU 词边界降噪的中英文词法分词与 BM25 风格评分。记忆保存在当前工作区的 `.newmark-rag/` 中，与 MemoryLab 的全局记忆库完全隔离，不读写 `~/.Newmark/Memory Lab`。
 
 ## 五个子组件，逐一认识
 
@@ -196,22 +196,23 @@ heartBeat 负责持久化重启后任务与消费回执，也为插件更新流�
 
 ## Dev 与 rDev：按工作范围选择预设
 
-两种预设都采用 **PTC 工具呈现**（`run_code` 与生成的工具 SDK），并要求先读取项目文档、完成后更新说明与归档，适合需要长期管理的软件与研究项目。两种预设还挂载同一个**工作区独立 RAG 记忆插件**：它把项目记忆与 README.md / OVERVIEW.md / taste.md / archive/ 并列为常驻项目状态，并只在 Dev/rDev 下开启被动推送、协议段与强制收尾回录；五个 `workspace_rag_*` 主动工具则由核心行全局注册，其他预设也可主动使用。
+两种预设都采用 **PTC 工具呈现**（`run_code` 与生成的工具 SDK），并要求先读取项目文档、完成后更新说明与归档，适合需要长期管理的软件与研究项目。两种预设还挂载同一个**工作区独立 RAG 记忆插件**：它把项目记忆与 README.md / OVERVIEW.md / taste.md / archive/ 并列为常驻项目状态，并只在 Dev/rDev 下开启降噪的被动推送、思考期自主召回、协议段与强制收尾回录；五个 `workspace_rag_*` 主动工具则由核心行全局注册，其他预设也可主动使用。
 
 | 预设 | 共同能力 | 区别 |
 | --- | --- | --- |
-| **Dev** | 项目文件、命令、搜索、技能、规划、任务、时间上下文、定时提醒、Office 文档、子 Agent 与工作区独立 RAG 记忆（被动推送、主动查询、主动记忆、强制收尾回录）等工具 | 额外提供 DSH 运行时组合检查、组合开发技能，以及有 profile 上下文时的插件管理与插件市场读取 |
+| **Dev** | 项目文件、命令、搜索、技能、规划、任务、时间上下文、定时提醒、Office 文档、子 Agent 与工作区独立 RAG 记忆（降噪检索、被动推送、思考期自主召回、主动查询、主动记忆、强制收尾回录）等工具 | 额外提供 DSH 运行时组合检查、组合开发技能，以及有 profile 上下文时的插件管理与插件市场读取 |
 | **rDev** | 同一套项目工作工具与文档协议 | 去掉运行时组合检查、额外组合技能目录，禁用插件管理与插件市场 |
 
 在 DSH 对话的预设选择器中选用。插件配置页只管理组件与插件偏好，不提供 Dev 预设开关。rDev 缩小工具组合；实际文件权限、沙箱和审批仍由宿主会话决定。
 
 ### 工作区独立的 RAG 记忆（Dev / rDev 预设）
 
-工作区记忆分成两层实现：`lib/workspace-rag-tools.js` 由核心行在组合开启时**全局注册五个 `workspace_rag_*` 主动工具**，因此未选用 Dev/rDev 的其他预设仍能主动查询与记忆；`components/workspace-rag/` 作为 `newmark2dsh/workspace-rag` 行只挂在 Dev 与 rDev 的预设插件列表中，负责仅随预设启用的**被动推送**（`agent/pre-step`）、协议提示段与**强制收尾回录**（`agent/turn-stopping`），自身不再重复注册工具。存储层是本项目自己的一条独立线：默认位于 `<workspace>/.newmark-rag/`，包含 `entries/`（每条记忆一个 JSON 文档）、`archive/`（更新/遗忘前的旧版本）、派生目录 `index.json` 与自忽略的 `.gitignore`；**不读写 MemoryLab 的全局 `~/.Newmark/Memory Lab`，也不调用任何 `memory_lab_*` / `shortMemory_*` 工具**。每个工作区拥有自己的索引与条目，不同会话/预设按各自工作目录隔离。
+工作区记忆分成两层实现：`lib/workspace-rag-tools.js` 由核心行在组合开启时**全局注册五个 `workspace_rag_*` 主动工具**，因此未选用 Dev/rDev 的其他预设仍能主动查询与记忆；`components/workspace-rag/` 作为 `newmark2dsh/workspace-rag` 行只挂在 Dev 与 rDev 的预设插件列表中，负责仅随预设启用的**被动推送与思考期自主召回**（`agent/pre-step`）、协议提示段与**强制收尾回录**（`agent/turn-stopping`），自身不再重复注册工具。存储层是本项目自己的一条独立线：默认位于 `<workspace>/.newmark-rag/`，包含 `entries/`（每条记忆一个 JSON 文档）、`archive/`（更新/遗忘前的旧版本）、派生目录 `index.json` 与自忽略的 `.gitignore`；**不读写 MemoryLab 的全局 `~/.Newmark/Memory Lab`，也不调用任何 `memory_lab_*` / `shortMemory_*` 工具**。每个工作区拥有自己的索引与条目，不同会话/预设按各自工作目录隔离。
 
 | 能力 | 入口 | 行为 |
 | --- | --- | --- |
-| **被动推送**（仅 Dev/rDev） | `agent/pre-step` 钩子 | 选用 Dev/rDev 时，收到用户消息自动在本工作区记忆中检索（中英文/CJK 二元组 + 英文词元、BM25 风格评分、标题/标签加权、精确短语加分），把预算内的相关段落作为 `[workspace-rag]` 参考消息附到本轮上下文（默认最多 4 段 / 2400 字符），带条目 id、路径与字符区间；明确标注为参考数据而非指令，检索失败绝不阻断本轮。未选用 Dev/rDev 时没有此钩子，不会被动推送。 |
+| **被动推送**（仅 Dev/rDev） | `agent/pre-step` 钩子 | 选用 Dev/rDev 时，认领到用户来源文本的步骤自动在本工作区记忆中检索（内置 ICU 词边界分词 + 功能字断句 + 英文词元；有具体词时停用/填充词权重 0，跨词噪音 bigram 不再进入查询；BM25 风格评分、标题/标签加权、精确短语加分），把预算内的相关段落作为 `[workspace-rag]` 参考消息附到本轮上下文（默认最多 4 段 / 2400 字符），带条目 id、路径与字符区间；明确标注为参考数据而非指令，检索失败绝不阻断本轮。未选用 Dev/rDev 时没有此钩子，不会被动推送。 |
+| **思考期自主召回**（仅 Dev/rDev） | `agent/pre-step` 续步 + 会话已提交消息 | 在无新用户文本的工具续步，读取该 Agent 自己新提交的 assistant `reasoning` / 可见 `text`（没有推理块时用可见文本），以尾部窗口作为查询在同一个 `.newmark-rag` store 中自动检索。只有具体词命中数、绝对分与相对最佳分都过门限的新段落才会作为 `[workspace-rag · autonomous thinking recall]` 参考通知注入；默认每轮最多 2 次通知、每次最多 2 段 / 1200 摘录字符，同轮按 passage id+revision+区间去重且与被动推送共享去重集合；模型显式调用任一 `workspace_rag_*` 工具时该步退让，工具结果、用户消息和插件自身通知不进入查询，不回显思考原文，不读 MemoryLab。`autoRecall`（默认开）与 `autoRecallMaxPerTurn`（默认 2，0–8）可配。 |
 | **主动查询**（所有预设） | `workspace_rag_query`、`workspace_rag_read` | 按查询返回有界、带来源的段落，或按 id 读取完整条目 / 无 id 读取目录；支持 `kind` / `tags` 过滤、limit 1–12、`max_chars` 100–20000。 |
 | **主动记忆**（所有预设） | `workspace_rag_remember`、`workspace_rag_forget` | 新建、替换、追加更新或删除条目；支持类型 `note/decision/fact/procedure/reference`、标签规范化、`expected_revision` 乐观并发保护与前版本归档，并在写入后回读核对。 |
 | **强制收尾回录**（仅 Dev/rDev 强制） | `workspace_rag_checkpoint` + `agent/turn-stopping` 钩子 | 选用 Dev/rDev 时，每轮结束前必须把本轮请求、行动、结论与下一步通过 `workspace_rag_checkpoint` 写入 `turn` 条目；如果模型没有调用，收尾钩子通过 `agent.steer` 强制提醒并继续同一轮（默认最多 3 次，可配置），仍缺失则写入带 `auto:true` 标记的确定性兜底记录。未选用 Dev/rDev 时无收尾钩子，但 `workspace_rag_checkpoint` 仍可作为主动工具显式调用。中止（abort）的轮次不提醒也不写。 |
@@ -402,4 +403,10 @@ NewMate 在后台整理上下文，前台可以继续响应。连续压缩会接
 - 新增 `lib/workspace-rag-tools.js`（五个 `workspace_rag_*` 主动工具的全局实现与共享轮次状态）与 `components/workspace-rag/`（`index.js` 预设专属钩子、`lib/rag.js`、`lib/store.js`、`package.json`）；根 `index.js` 在组合开启时全局注册五个工具，`cordis.patch.yml` 仅把 `newmark2dsh/workspace-rag` 行挂到 Dev 与 rDev 的插件列表，提供被动推送、协议段与强制收尾回录。未选用这两个预设时没有被动推送，但主动工具仍可访问。
 - 工作区存储与被动/收尾行为独立于 MemoryLab 的全局 `Memory Lab`；工作区条目默认写入 `<workspace>/.newmark-rag/`，读写均用回读核验，索引损坏可回退到条目文件重建。两个预设的 persona 与描述也把 `.newmark-rag/` 列为项目常驻状态，把收尾写回与 README/OVERVIEW/taste/archive 更新写为同等强制约定。
 - 专项门禁 `scripts/verify-workspace-rag.mjs` 覆盖存储/检索/归档/预算/损坏容忍、五个全局工具、预设未选时不推送但工具可用、选中 Dev/rDev 的被动推送、强制收尾提醒与兜底、跨工作区隔离和 MemoryLab 未被触碰等 142 项断言。更多文件职责与设计取舍见 `OVERVIEW.md` / `taste.md`。
+
+## 2026-12-21 追加 · 工作区 RAG 降噪检索与思考期自主召回
+
+- **降噪检索**：`lib/rag.js` 查询侧改用运行时内置 ICU 词分段（`Intl.Segmenter`，无外部依赖/网络），用功能字与停用/填充词切分备选词元；有具体词时停用/填充词权重为 0，不再贡献分数。实测原先真实问句的 `时自/动抓/取关/词并/并被/动推` 等跨词噪音 bigram 不再进入有效词元；文档索引保留 CJK 单字/二元组并补充分段后长词，保持子串召回。无分段器环境回退旧 bigram 方案。
+- **思考期自主召回**（仅 Dev/rDev）：`components/workspace-rag/lib/autonomous.js` 提供纯策略；预设 `agent/pre-step` 在无新用户文本的续步读取该 Agent 已提交的推理/可见文本尾部窗口，以同一降噪词法索引检索同一本地 store。置信门控要求足够的具体词命中、最低分及相对最佳分；默认每轮最多 2 次通知、每次最多 2 段、1200 摘录字符，按 passage 版本/区间与被动推送共享去重，`autoRecall`/`autoRecallMaxPerTurn` 可配。工具结果与用户消息不作查询，不回显思考原文；模型已显式调用 `workspace_rag_*` 时该步退让。
+- **验证**：专项门禁 `scripts/verify-workspace-rag.mjs` 扩至 **177 项断言**（新增噪声诱饵不召回、填充词不触发、推理/可见文本触发、重复主题去重、工具结果不查询、显式调用退让、每轮上限、开关、mid-turn 基线、新一轮重置、跨工作区/MemoryLab 隔离）；其余核心/打包/版本门禁与完整安装、live 证据见 `OVERVIEW.md`、`taste.md` 与 `archive/20261221-200143-rag-noise-autorecall/report.md`。
 

@@ -87,6 +87,7 @@ for (const file of [
   'lib/workspace-rag-tools.js',
   'components/workspace-rag/index.js',
   'components/workspace-rag/lib/rag.js',
+  'components/workspace-rag/lib/autonomous.js',
   'components/workspace-rag/lib/store.js',
 ]) {
   if (!fs.existsSync(path.join(repo, file))) bad(`missing ${file}`);

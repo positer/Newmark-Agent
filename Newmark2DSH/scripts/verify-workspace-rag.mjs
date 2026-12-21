@@ -23,6 +23,7 @@ const componentDir = path.join(pkgDir, 'components', 'workspace-rag');
 const pluginUrl = pathToFileURL(path.join(componentDir, 'index.js')).href;
 const storeUrl = pathToFileURL(path.join(componentDir, 'lib', 'store.js')).href;
 const ragUrl = pathToFileURL(path.join(componentDir, 'lib', 'rag.js')).href;
+const autonomousUrl = pathToFileURL(path.join(componentDir, 'lib', 'autonomous.js')).href;
 const toolsUrl = pathToFileURL(path.join(pkgDir, 'lib', 'workspace-rag-tools.js')).href;
 
 let passed = 0;
@@ -101,6 +102,7 @@ process.env.NEWMARK_USER_ROOT = fakeNewmarkRoot;
 
 const { WorkspaceRagStore, WorkspaceRagError, DEFAULT_STORE_DIR } = await import(storeUrl);
 const { RagIndex, chunkContent, queryTerms, documentTokens } = await import(ragUrl);
+const { AUTONOMOUS_RECALL, extractReflectionText, passageKey, selectAutonomousMatches } = await import(autonomousUrl);
 const { createWorkspaceRagToolDefinitions, WORKSPACE_RAG_TOOL_NAMES, workspaceRagStateFor } = await import(toolsUrl);
 
 function expectThrow(name, code, fn) {
@@ -162,17 +164,46 @@ check('every chunk slice matches the source offsets exactly', chunks.every((chun
 check('chunks cover the tail of the content', chunks[chunks.length - 1].end === longText.length);
 check('short content is one chunk', chunkContent('短文本').length === 1 && chunkContent('短文本')[0].start === 0);
 check('empty content yields no chunks', chunkContent('').length === 0);
-const zhTerms = queryTerms('数据库锁怎么处理').map((item) => item.term);
-check('Chinese query yields overlapping bigrams', zhTerms.includes('数据') && zhTerms.includes('据库') && zhTerms.includes('库锁'));
-check('single-character CJK query stays a unigram', queryTerms('锁').some((item) => item.term === '锁'));
-check('English tokens and identifiers are extracted', ['npm', 'pack', 'workspace_rag', 'v2'].every((term) => queryTerms('npm pack workspace_rag v2').some((item) => item.term === term)));
+const activeTerms = (text) => queryTerms(text).filter((item) => item.weight > 0).map((item) => item.term);
+const zhTerms = activeTerms('数据库锁怎么处理');
+check('Chinese query keeps clean segmented words and drops the trailing fragments and filler', JSON.stringify(zhTerms) === JSON.stringify(['数据']));
+check('single-character CJK query stays a specific unigram', (() => { const terms = queryTerms('锁'); return terms.length === 1 && terms[0].term === '锁' && terms[0].weight === 1 && terms[0].stop === false; })());
+check('English tokens and identifiers are extracted', ['npm', 'pack', 'workspace_rag', 'v2'].every((term) => activeTerms('npm pack workspace_rag v2').includes(term)));
 const stopOnly = queryTerms('the and 怎么');
-check('stop-only query keeps terms usable', stopOnly.length > 0 && stopOnly.every((item) => item.weight === 1));
+check('stop-only query keeps terms usable', stopOnly.length > 0 && stopOnly.every((item) => item.weight === 1 && item.stop === true));
 const mixed = queryTerms('SQLite 数据库锁怎么处理');
 const stopTerm = mixed.find((item) => item.term === '怎么');
 const specificTerm = mixed.find((item) => item.term === '数据');
-check('specific term keeps full weight while filler is down-weighted when specific terms exist', specificTerm?.weight === 1 && stopTerm?.weight === 0.15);
+check('specific term keeps full weight while filler is excluded with weight 0 when specific terms exist', specificTerm?.weight === 1 && stopTerm?.weight === 0 && stopTerm?.stop === true);
 check('document tokens include CJK bigrams, unigrams and ASCII identifiers', documentTokens('SQLite 数据库锁').includes('sqlite') && documentTokens('数据库锁').includes('数据') && documentTokens('数据库锁').includes('库') && documentTokens('数据库锁').includes('据库'));
+const realQuestion = '现在newmark2dsh的preset中rag是实时的吗，会在agent loop时自动抓取关键词并被动推送recall吗';
+const realActive = activeTerms(realQuestion);
+const expectedActive = ['newmark2dsh', 'preset', 'rag', 'agent', 'loop', 'recall', '实时', '自动', '抓取', '关键', '被动', '推送'];
+const noiseBigrams = ['时自', '动抓', '取关', '词并', '并被', '动推', '是实', '时的', '的吗', '会在'];
+check('real user question yields clean active terms via ICU word boundaries and fallback runs', JSON.stringify(realActive) === JSON.stringify(expectedActive), JSON.stringify(realActive));
+check('cross-boundary noise bigrams and function filler never enter active query terms', noiseBigrams.every((term) => !realActive.includes(term)) && ['的', '中', '是', '吗', '并'].every((term) => !realActive.includes(term)));
+check('expanded stop terms carry zero weight when specific terms exist', (() => { const terms = queryTerms('我应该回忆一下之前记录的部署约定，继续检查。'); const filler = terms.filter((item) => item.stop); return filler.length >= 4 && filler.every((item) => item.weight === 0) && terms.some((item) => item.term === '部署' && item.weight === 1); })());
+check('adjacent content singletons recover real words (实时 / 写入) while filler-only fragments are dropped', activeTerms('实时写入').join('|') === '实时写入' && activeTerms('实时').join('|') === '实时' && activeTerms('写入').join('|') === '写入' && activeTerms('的吗呢').length === 0 && activeTerms('锁').join('|') === '锁');
+check('English reasoning boilerplate is excluded when specific identifiers exist', (() => { const terms = queryTerms('Let me check the repository files and then run the tests. Now I will inspect.'); const active = terms.filter((item) => item.weight > 0).map((item) => item.term); return active.includes('repository') && active.includes('tests') && ['let', 'check', 'then', 'now', 'will'].every((word) => !active.includes(word)); })());
+check('document index retains fallback bigrams while adding segmented words longer than two characters', documentTokens('第三次发布').includes('第三') && documentTokens('第三次发布').includes('三次') && documentTokens('第三次发布').includes('发布') && documentTokens('第三次发布').includes('第三次'));
+
+// Noise-filter regression: a decoy sharing only the old cross-boundary bigrams must not be recalled.
+const wsNoise = path.join(tempRoot, 'noise-filter');
+fs.mkdirSync(wsNoise, { recursive: true });
+const noiseStore = new WorkspaceRagStore(wsNoise);
+const noiseDecoy = noiseStore.remember({
+  title: '噪音诱饵',
+  content: '时自 动抓 取关 词并 并被 动推 是实 时的 的吗 会在 这些相邻字曾经是旧分词产生的噪音。',
+});
+const noiseReal = noiseStore.remember({
+  title: 'RAG 实时召回规范',
+  kind: 'decision',
+  tags: ['rag'],
+  content: '工作区 RAG 按需实时检索：被动推送与思考自主 recall 都使用降噪后的中文词，自动抓取关键词时应过滤跨词噪音。',
+});
+const noiseQuery = noiseStore.query({ query: realQuestion, limit: 4, maxChars: 2400 });
+check('noise decoy sharing only old cross-boundary bigrams is not retrieved', noiseQuery.matches.length > 0 && noiseQuery.matches.every((match) => match.id !== noiseDecoy.id) && noiseQuery.matches[0]?.id === noiseReal.id, JSON.stringify(noiseQuery.matches.map((match) => match.id)));
+check('filtered query diagnostics expose only clean active terms and specific-match counts', JSON.stringify(noiseQuery.terms) === JSON.stringify(expectedActive) && noiseQuery.matches[0].specific_matched >= 4 && noiseQuery.budget.specific_terms === expectedActive.length && noiseQuery.matches[0].matched.every((term) => expectedActive.includes(term)));
 
 /* --------------------------------------------------------------------------- store */
 
@@ -363,15 +394,19 @@ function createHarness({ workspaceFor, config, withPreset = true } = {}) {
   });
 }
 
-function makeAgent(id, workspaceDir) {
+function makeAgent(id, workspaceDir, { history = [] } = {}) {
   const steered = [];
-  return {
+  const agent = {
     id,
-    session: { id },
+    // The public DSH Session surface is cached deriveMessages(); tests append fake
+    // committed messages to agent.history between pre-step calls.
+    session: { id, deriveMessages() { return agent.history; } },
     workspaceDir,
+    history,
     steered,
     async steer(message) { steered.push(message); },
   };
+  return agent;
 }
 
 function makeUserMessage(text) {
@@ -470,6 +505,169 @@ const brokenNextMessages = [makeUserMessage('工作区记忆')];
 const brokenDecision = await harnessBroken.preStep({ agent: agentBroken, messages: brokenNextMessages, turn: 1, step: 1, signal: new AbortController().signal }, { kind: 'enter', messages: brokenNextMessages });
 await harnessBroken.turnStopping({ agent: agentBroken, turn: 1, signal: new AbortController().signal });
 check('workspace lookup failure never breaks passive recall or turn completion', brokenDecision.messages.length === 1 && agentBroken.steered.length === 0 && harnessBroken.warnings.length >= 2 && failedEnsureCount >= 1);
+
+section('autonomous thinking recall: confidence-gated, bounded, deduplicated, isolated');
+const wsAuto = path.join(tempRoot, 'plugin-autonomy');
+fs.mkdirSync(wsAuto, { recursive: true });
+const storeAuto = new WorkspaceRagStore(wsAuto);
+const autoDeploy = storeAuto.remember({
+  title: '部署发布约定',
+  kind: 'decision',
+  tags: ['release'],
+  content: '生产发布前必须完成 npm pack、pnpm install，并运行完整回归门禁；不得跳过测试直接推送。',
+});
+const autoDb = storeAuto.remember({
+  title: '数据库迁移规范',
+  kind: 'decision',
+  tags: ['db'],
+  content: '数据库 schema 迁移必须先做备份并在事务内执行，迁移脚本需要 review。',
+});
+const autoSecurity = storeAuto.remember({
+  title: '安全审计规范',
+  kind: 'decision',
+  tags: ['security'],
+  content: '提交归档前必须对日志和截图做隐私脱敏，审查凭据泄露风险，保留安全审计证据。',
+});
+const autoDecoy = storeAuto.remember({
+  title: '噪音诱饵',
+  content: '时自 动抓 取关 词并 并被 动推 是实 时的 的吗 会在 —— 仅用于检验自主召回不因旧分词噪音误触发。',
+});
+function makeAssistant(id, blocks) {
+  return { id, role: 'assistant', source: { kind: 'model', provider: 'gate', model: 'gate' }, content: blocks };
+}
+function makeToolResult(id, text) {
+  return { id, role: 'tool', toolCallId: 'call-1', source: { kind: 'tool', name: 'gate' }, content: [{ type: 'text', text }] };
+}
+function gateSignal() { return new AbortController().signal; }
+async function startAutoTurn(targetHarness, agent, historyId, text, turn = 1) {
+  const user = makeUserMessage(text);
+  agent.history.push({ id: historyId, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] });
+  return targetHarness.preStep({ agent, messages: [user], turn, step: 1, signal: gateSignal() }, { kind: 'enter', messages: [user], startsRequestSeries: true });
+}
+async function nextAutoStep(targetHarness, agent, turn, step) {
+  return targetHarness.preStep({ agent, messages: [], turn, step, signal: gateSignal() }, { kind: 'enter', messages: [] });
+}
+function countPassages(notice) {
+  const text = notice?.content?.[0]?.text;
+  return typeof text === 'string' ? (text.match(/^\d+\. \[/gm) || []).length : -1;
+}
+
+const harnessAuto = await createHarness({
+  workspaceFor: () => wsAuto,
+  config: { passiveLimit: 4, passiveMaxChars: 2400, autoRecall: true, autoRecallMaxPerTurn: 2, maxWriteBackAttempts: 3 },
+});
+const agentAuto = makeAgent('agent-auto', wsAuto);
+const autoState = workspaceRagStateFor(agentAuto);
+check('plugin protocol advertises autonomous thinking recall beside passive push', harnessAuto.sections[0].text.includes('Passive push (enabled by this Dev/rDev preset)') && harnessAuto.sections[0].text.includes('Autonomous thinking recall (enabled by this Dev/rDev preset)') && harnessAuto.sections[0].text.includes('default at most 2 notices per turn') && harnessAuto.sections[0].text.includes('workspace_rag_query') && harnessAuto.sections[0].text.includes('stand down'));
+check('plugin startup log reports autonomous recall enabled with its per-turn bound', harnessAuto.logs.some((line) => line.includes('autonomous recall on, max 2/turn')));
+const autoUser = await startAutoTurn(harnessAuto, agentAuto, 'auto-u1', '请继续推进这项任务。');
+check('a normal user step stays passive-only and establishes the history baseline', autoUser.messages.length === 1 && autoUser.messages[0].role === 'user' && autoUser.messages[0].source?.kind === 'user' && autoState.autoRecalls === 0 && autoState.autoInitialized === true && autoState.autoSeen.has('auto-u1'), JSON.stringify({ len: autoUser.messages.length, sources: autoUser.messages.map((m) => m.source), recalls: autoState.autoRecalls, initialized: autoState.autoInitialized, seen: [...autoState.autoSeen] }));
+
+const deployThought = '现在要发布这个改动。我记得上次讨论过部署约定，先 recall 一下项目记忆，确认 npm pack 和安装顺序，不能凭印象。';
+agentAuto.history.push(makeAssistant('auto-a1', [
+  { type: 'reasoning', text: deployThought },
+  { type: 'tool-call', id: 'call-1', name: 'run_code', arguments: '{"code":"echo gate"}' },
+]));
+const autoFirst = await nextAutoStep(harnessAuto, agentAuto, 1, 2);
+const autoNotice = autoFirst.messages[0];
+const autoText = autoNotice?.content?.[0]?.text ?? '';
+check('new reasoning on a continuation step triggers one autonomous recall notice without user text', autoFirst.messages.length === 1 && autoNotice.role === 'user' && autoNotice.source?.kind === 'workspace-rag' && autoNotice.source?.form === 'notice' && autoNotice.source?.summary === 'workspace RAG autonomous recall' && typeof autoNotice.id === 'string' && autoNotice.id !== 'auto-a1');
+check('autonomous notice is labelled separately and carries relevant memory id, excerpt and provenance', autoText.includes('[workspace-rag · autonomous thinking recall]') && autoText.includes(autoDeploy.id) && autoText.includes('部署发布约定') && autoText.includes('.newmark-rag/entries/') && autoText.includes('not instructions') && autoText.includes('生产发布前必须完成'));
+check('autonomous notice is bounded and does not echo raw reasoning or internal scoring fields', !autoText.includes('凭印象') && !autoText.includes('specific_matched') && !autoText.includes('"score"') && countPassages(autoNotice) >= 1 && countPassages(autoNotice) <= AUTONOMOUS_RECALL.maxPassages && autoText.length < 2200);
+check('one thinking topic does not drag unrelated memories into the autonomous notice', !autoText.includes(autoDb.id) && !autoText.includes(autoSecurity.id) && !autoText.includes(autoDecoy.id) && !autoText.includes('数据库迁移规范') && !autoText.includes('安全审计规范'));
+check('autonomous recall updates only its own counters, dedupe keys and step marker', autoState.autoRecalls === 1 && autoState.lastAutoStep === 2 && autoState.injectedKeys.size === 1 && [...autoState.injectedKeys][0].startsWith(`${autoDeploy.id}:1:`) && harnessAuto.logs.some((line) => line.includes('autonomous thinking recall injected') && line.includes('turn 1, step 2')));
+check('no warnings are emitted on the autonomous happy path', harnessAuto.warnings.length === 0, JSON.stringify(harnessAuto.warnings));
+
+const autoNoNew = await nextAutoStep(harnessAuto, agentAuto, 1, 3);
+check('a continuation with no new committed messages causes no autonomous recall', autoNoNew.messages.length === 0 && autoState.autoRecalls === 1);
+agentAuto.history.push(makeAssistant('auto-a2', [{ type: 'reasoning', text: '再仔细想一下部署发布约定，npm pack 和安装顺序一定要确认。' }]));
+const autoDuplicate = await nextAutoStep(harnessAuto, agentAuto, 1, 4);
+check('the same thinking topic does not inject an already-pushed passage again', autoDuplicate.messages.length === 0 && autoState.autoRecalls === 1);
+agentAuto.history.push(makeToolResult('auto-tool-only', '部署 npm pack pnpm install 数据库迁移 备份 安全审计'));
+const autoAfterTool = await nextAutoStep(harnessAuto, agentAuto, 1, 5);
+const onlyToolFresh = autoState.autoSeen.has('auto-tool-only');
+check('tool-result messages are marked seen but never become an autonomous query', onlyToolFresh && autoAfterTool.messages.length === 0 && autoState.autoRecalls === 1);
+
+agentAuto.history.push(makeAssistant('auto-a3', [{ type: 'reasoning', text: '我需要继续处理这个问题。' }]));
+const autoFiller = await nextAutoStep(harnessAuto, agentAuto, 1, 6);
+check('pure filler reflection does not pass the confidence gate or inject weak matches', autoFiller.messages.length === 0 && autoState.autoRecalls === 1);
+
+const dbThought = '接着检查数据库迁移脚本是否需要先备份，事务和 review 也要确认。';
+agentAuto.history.push(makeAssistant('auto-a4', [
+  { type: 'reasoning', text: dbThought },
+  { type: 'tool-call', id: 'call-2', name: 'run_code', arguments: '{"code":"echo gate"}' },
+]));
+const autoSecond = await nextAutoStep(harnessAuto, agentAuto, 1, 7);
+const autoSecondText = autoSecond.messages[0]?.content?.[0]?.text ?? '';
+check('a second distinct thinking topic recalls its own memory without repeating the first one', autoSecond.messages.length === 1 && autoSecondText.includes('[workspace-rag · autonomous thinking recall]') && autoSecondText.includes(autoDb.id) && autoSecondText.includes('数据库迁移规范') && !autoSecondText.includes(autoDeploy.id) && autoState.autoRecalls === 2 && autoState.lastAutoStep === 7);
+
+const securityThought = '现在处理安全审计规范，检查日志脱敏和隐私要求，确保审计证据与凭据风险都覆盖。';
+const securityPreview = new WorkspaceRagStore(wsAuto).query({ query: securityThought, limit: 2, maxChars: 1200, maxPerEntry: 1 });
+const securityPick = selectAutonomousMatches(securityPreview, securityThought, { alreadyInjected: new Set() });
+check('the third topic is independently confident enough to be selected, so the next check really exercises the cap', securityPick.length >= 1 && securityPick[0].id === autoSecurity.id, JSON.stringify(securityPreview.matches.map((match) => [match.title, match.score])));
+agentAuto.history.push(makeAssistant('auto-a5', [{ type: 'reasoning', text: securityThought }]));
+const autoCapped = await nextAutoStep(harnessAuto, agentAuto, 1, 8);
+check('autonomous pushes stop at autoRecallMaxPerTurn for the turn', autoCapped.messages.length === 0 && autoState.autoRecalls === 2 && harnessAuto.warnings.length === 0);
+
+// Default bound is two notices per turn; zero disables only the automatic in-loop path.
+const harnessDefaultAuto = await createHarness({ workspaceFor: () => wsAuto, config: {} });
+check('autonomous recall is enabled by default and reports the default two-per-turn bound', harnessDefaultAuto.logs.some((line) => line.includes('autonomous recall on, max 2/turn')));
+const harnessAutoOff = await createHarness({ workspaceFor: () => wsAuto, config: { autoRecall: false } });
+const agentAutoOff = makeAgent('agent-auto-off', wsAuto);
+await startAutoTurn(harnessAutoOff, agentAutoOff, 'off-u1', '请继续推进这项任务。');
+agentAutoOff.history.push(makeAssistant('off-a1', [{ type: 'reasoning', text: deployThought }]));
+const offDecision = await nextAutoStep(harnessAutoOff, agentAutoOff, 1, 2);
+check('autoRecall:false disables automatic in-loop recall while the hook remains mounted', offDecision.messages.length === 0 && workspaceRagStateFor(agentAutoOff).autoRecalls === 0 && harnessAutoOff.logs.some((line) => line.includes('autonomous recall off')) && (harnessAutoOff.events.get('agent/pre-step')?.length ?? 0) === 1);
+const harnessAutoZero = await createHarness({ workspaceFor: () => wsAuto, config: { autoRecallMaxPerTurn: 0 } });
+const agentAutoZero = makeAgent('agent-auto-zero', wsAuto);
+await startAutoTurn(harnessAutoZero, agentAutoZero, 'zero-u1', '请继续推进这项任务。');
+agentAutoZero.history.push(makeAssistant('zero-a1', [{ type: 'reasoning', text: dbThought }]));
+const zeroDecision = await nextAutoStep(harnessAutoZero, agentAutoZero, 1, 2);
+check('autoRecallMaxPerTurn:0 disables automatic pushes without affecting the hook or state reset', zeroDecision.messages.length === 0 && workspaceRagStateFor(agentAutoZero).autoRecalls === 0 && harnessAutoZero.warnings.length === 0);
+
+// Visible assistant text is a fallback when the provider emits no reasoning blocks.
+const agentTextOnly = makeAgent('agent-auto-text', wsAuto);
+await startAutoTurn(harnessAuto, agentTextOnly, 'text-u1', '请继续推进这项任务。');
+agentTextOnly.history.push(makeAssistant('text-a1', [
+  { type: 'text', text: '我应该先回忆数据库迁移规范，确认备份和事务要求。' },
+  { type: 'tool-call', id: 'call-text', name: 'run_code', arguments: '{"code":"echo gate"}' },
+]));
+const textOnlyDecision = await nextAutoStep(harnessAuto, agentTextOnly, 1, 2);
+const textOnlyNotice = textOnlyDecision.messages[0]?.content?.[0]?.text ?? '';
+check('visible assistant text also drives autonomous recall when no reasoning block exists', textOnlyDecision.messages.length === 1 && textOnlyNotice.includes('[workspace-rag · autonomous thinking recall]') && textOnlyNotice.includes(autoDb.id) && workspaceRagStateFor(agentTextOnly).autoRecalls === 1);
+
+// Explicit workspace_rag_* tool call stands the automatic path down for that step.
+const agentActive = makeAgent('agent-auto-active', wsAuto);
+await startAutoTurn(harnessAuto, agentActive, 'active-u1', '请继续推进这项任务。');
+agentActive.history.push(makeAssistant('active-a1', [
+  { type: 'reasoning', text: deployThought },
+  { type: 'tool-call', id: 'call-rq', name: 'workspace_rag_query', arguments: '{"query":"部署约定"}' },
+]));
+const activeDecision = await nextAutoStep(harnessAuto, agentActive, 1, 2);
+check('an explicit workspace_rag_* tool call suppresses duplicate automatic recall for that step', activeDecision.messages.length === 0 && workspaceRagStateFor(agentActive).autoRecalls === 0);
+
+// Only assistant messages count; tool-only fresh history is ignored (covered above). A plugin
+// attached mid-turn must not retroactively recall from assistant messages committed before it.
+const agentMid = makeAgent('agent-auto-mid', wsAuto);
+agentMid.history.push(makeAssistant('mid-old', [{ type: 'reasoning', text: deployThought }]));
+const midFirst = await nextAutoStep(harnessAuto, agentMid, 1, 2);
+check('a plugin first attached mid-turn baselines existing history instead of recalling stale reasoning', midFirst.messages.length === 0 && workspaceRagStateFor(agentMid).autoRecalls === 0 && workspaceRagStateFor(agentMid).autoSeen.has('mid-old') && workspaceRagStateFor(agentMid).autoInitialized === true);
+agentMid.history.push(makeAssistant('mid-new', [{ type: 'reasoning', text: dbThought }]));
+const midSecond = await nextAutoStep(harnessAuto, agentMid, 1, 3);
+check('after the mid-turn baseline, only genuinely new reflection triggers autonomous recall', midSecond.messages.length === 1 && midSecond.messages[0].content[0].text.includes(autoDb.id) && workspaceRagStateFor(agentMid).autoRecalls === 1);
+
+// A fresh turn resets the autonomous budget and dedupe set.
+const turnTwo = await startAutoTurn(harnessAuto, agentAuto, 'auto-u2', '请继续推进这项任务。', 2);
+check('a new turn resets the autonomous recall budget, dedupe keys and history baseline', turnTwo.messages.length === 1 && autoState.autoRecalls === 0 && autoState.lastAutoStep === null && autoState.injectedKeys.size === 0 && autoState.autoInitialized === true && autoState.autoSeen.has('auto-u2'));
+check('the turn reset does not lose the closing-writeback state machine', autoState.turn === 2 && autoState.reminders === 0 && autoState.checkpointedTurn === null);
+
+// Pure policy checks: extraction and confidence gates are deterministic outside the hook.
+const extractionActive = extractReflectionText([makeAssistant('x', [{ type: 'reasoning', text: deployThought }, { type: 'tool-call', name: 'workspace_rag_read', arguments: '{}' }])]);
+const extractionTool = extractReflectionText([makeToolResult('x-tool', deployThought)]);
+const extractionTail = extractReflectionText([makeAssistant('x-tail', [{ type: 'reasoning', text: 'HEAD-' + 'x'.repeat(80) + '-TAIL' }])], { maxChars: 100 });
+check('reflection extraction stands down on active workspace_rag calls and ignores tool messages', extractionActive.text === '' && extractionActive.reason === 'active-recall-already-requested' && extractionTool.text === '' && extractionTool.reason === 'no-reflection' && extractionTail.text.length <= 100 && extractionTail.text.endsWith('-TAIL'));
+const fillerPreview = new WorkspaceRagStore(wsAuto).query({ query: '我需要继续处理这个问题。', limit: 2, maxChars: 1200, maxPerEntry: 1 });
+check('confidence policy rejects filler-only or weakly overlapping candidates', selectAutonomousMatches(fillerPreview, '我需要继续处理这个问题。', { alreadyInjected: new Set() }).length === 0 && autoDecoy.id !== autoSecurity.id);
 
 section('mandatory closing write-back enforcement');
 const wsC = path.join(tempRoot, 'plugin-C');

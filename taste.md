@@ -2287,3 +2287,19 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - **发布物哈希要按发布物本身量。** 发布仓的文件会被 Git 规范化为 LF，`npm pack` 出来的官方 tarball 与工作区本地 `npm pack` 的字节/SHA256/SHA512 可以不同；不能拿本地 tgz 哈希当官方证据。应以 registry metadata 的 `dist.integrity`/`shasum`/`gitHead` 核对下载的官方 tarball，再把官方解包文件与工作区逐文件按 LF 归一化 SHA256 比对。
 - **pnpm 11.11 的命令行口径。** `pnpm list newmark2dsh --depth0` 报 `Unknown option: 'depth0'`，必须在 profile 目录运行 `pnpm list newmark2dsh --depth 0 --json`；再从返回的 `resolved`/`path` 确认已指向 `https://registry.npmjs.org/newmark2dsh/-/newmark2dsh-0.3.123.tgz` 与 `.pnpm/newmark2dsh@0.3.123/node_modules/newmark2dsh`，并核对 lockfile 的 resolution.integrity。
 - **切远端依赖的固定步骤。** 先把 profile `package.json` 的 `newmark2dsh` 从 `file:…tgz` 改为固定版本字符串（保留 `newmark2dsh-computeruse`/`newmark2dsh-memorylab` 既有 link: 条目），确保 `pnpm-workspace.yaml` 的 `@deepseek-ai/...` 条目有双引号，再运行 `pnpm install --no-frozen-lockfile --registry=https://registry.npmjs.org`；安装后若 YAML 被重写则重新加引号并保存 before/after。
+
+## 2026-12-21 · 预设 RAG：按用户步现场词法召回，不把它说成 loop 逐步抽词
+
+- **“实时”要拆成三层说，不能一句“是/不是”。** ① 检索是 `agent/pre-step` 现场同步计算，不是后台预计算或向量库最终一致；② 新鲜度是每次 `query` 检查 `.newmark-rag/entries/*.json` 的 `文件名:大小:mtimeMs` 签名后按需重建内存词法索引，正常写入立即对下一次查询可见；③ 被动推送只在含可接受用户文本的步骤发生，不是持续流式，也不会拿新工具结果重查旧上下文。派生 `index.json` 不是查询源；外部原地改写若同时保持文件名/大小/mtimeMs 全同，不在签名保证内。
+- **宿主每步调 `agent/pre-step` ≠ 插件每步召回。** 安装态 DSH loop 把 inbox `claim()` 当步认领的 `UserMessage[]` 作为 `payload.messages`；普通 assistant→tool→assistant 续步没有新认领用户消息，`next()` 默认决策只保留 claimed/运行态上下文。因此触发单位是“认领到用户来源文本的步骤”（首个用户请求、steer 的新用户文本、host runner），插件自身 `workspace-rag` 通知因 `source.kind` 被过滤不会自激。核验这类行为要读宿主 loop/inbox 契约或实测，不能只看 hook 名。
+- **“自动抓关键词”只是机械分词，不是语义关键词抽取。** `queryTerms()` NFKC+lowercase 后取 ASCII 词/标识符（≥2）、CJK 重叠二元组（单字查询保留单字）、其他文字词；停用词仅在有具体词时降到 0.15，BM25 风格评分。实测真实问题切出 27 项并含 `时自/动抓/取关` 等跨词噪声 bigram，没有词干化、同义扩展或模型选词。被动查询用合并用户文本前 2000 字符、默认最多 4 段/2400 字符摘录（每 entry 最多 2 段）；语料只有工作区 `.newmark-rag/entries`，不扫全仓文档/代码，也不自动召回 MemoryLab 全局库（后者是显式 `memory_lab_query(mode:'rag')`）。
+- **注入块字段以代码为准（澄清 2026-12-18 节“分数来源”的笼统措辞）。** `passiveContextText()` 实际只带 header、id、标题、kind、tags、revision、摘录、来源路径与字符区间；**score、matched、terms 不在被动块里**，只在主动 `workspace_rag_query` 的回执里。只读结论也要按真实契约回写：代码、安装态哈希、门禁与隔离探针分列，未做的 live 分支明确写成边界。
+
+## 2026-12-21 · RAG 降噪与思考期自主召回（Newmark2DSH 0.3.124）
+
+- **查询侧求准，索引侧求全，允许非对称。** 中文查询用运行时内置 ICU 词分段（`Intl.Segmenter`）的词边界 + 功能字断点 + 未依附具体词的连续单字 fallback（实+时→实时、写+入→写入）；不再对整段滑窗造 bigram。文档索引保留 CJK 单字/全部 bigram 做子串召回，再补分段后长词。无分段器才退回旧 bigram；不要把环境自带的 ICU 误写成外部依赖。
+- **停用/噪音词不能靠 0.15 小权重“温柔降权”。** 只要存在具体词，停用/填充词权重必须为 0 且从评分与 `matched` 中剔除；仅当整个查询没有具体词时保留权重 1 供短对话检索。扩展表要同时覆盖中英文，尤其是推理文本里的 `let/check/then/should/可以/应该/继续` 等套话。验收用真实问句的活跃词元逐个比对，并放一条只含旧跨词噪音的诱饵文档证明不召回。
+- **`特定词命中数/绝对分/相对分`是自主召回的置信三件套。** 短思考（≤2 个具体词）可命中 1 个概念；≥3 个至少 2 个具体词或一个强标识符；同时 `score>=1.5` 且 `>=best*0.4`。纯填充句即使 BM25 因停用词权重1给出弱命中，`specific_matched=0` 必须拒绝。阈值属于确定性启发式，测试要覆盖可命中、纯填充拒绝、第三主题本可选中但被每轮上限拦住。
+- **“思考自主 recall”= 读取该 Agent 新提交的 assistant 推理/可见文本，不是每步重查全部历史/工具结果。** 用 DSH 公共缓存 `session.deriveMessages()`；每轮首步（mid-turn 挂载同理）只建消息 id 基线，之后仅处理未见 assistant 消息；工具结果、用户消息、插件自身通知不进入查询；显式调用任一 `workspace_rag_*` 的步骤自动路径退让。思考文本只截尾部 2000 字符作查询，且不回显原文/分数/matched。
+- **自主推送必须可预算、可去重、可关闭、可观测。** 默认每轮最多2次通知，每次最多2段/1200摘录字符/每 entry 1段，主动与被动共享 `id:revision:start:end` 去重；`autoRecall:false` 或 `autoRecallMaxPerTurn:0` 只关自动路径不卸钩子；通知单独 `[workspace-rag · autonomous thinking recall]` 标识，`source.kind` 仍被 passive 过滤防自激；日志带 turn/step 与段数。
+- **证据要区分 fake harness、临时真实 Store 与 live。** 门禁驱动真实插件模块/真实临时 Store/模拟提交历史；验收还要看安装后真实模型上下文是否出现自主通知。本轮 live：第一次工具返回后出现通知#1，第二次后出现#2（同 entry 不同 passage 未误去重），随后多次工具调用无第三条。Install via local tgz gives profile `file:` dependency and pnpm strips scoped YAML quotes: report honestly, restore quotes, and rerun coordinated broadcast restart if other conversations are busy.

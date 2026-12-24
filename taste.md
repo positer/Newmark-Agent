@@ -2362,3 +2362,11 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 
 - Cordis可选服务只通过 `ctx.get` 且检查undefined；不要直接读未注入属性。不要依赖可选访问代理每次相同的对象引用，否则会误判重载并重置连接。可选服务晚mount给有界发现宽限，超时才走无服务fallback。
 - 单元fake必须模拟真实代理每次换引用、服务晚ready；安装文件hash一致与live行为正确是两回事，必须看真实持久回执/原生状态。debug探针仅改安装副本、归档后还原并重新比对。失败根因证据不足时，只记录可测事实，不用推测替代证明。
+
+## 2026-12-24 · 无人接手的heartbeat自主续跑与npm发布回切规则（0.3.128）
+
+- **验收自主续跑要真实重启并在自动接续回来前不打任何人工消息。** 用heartbeat_restart省略自定义prompt、auto登记并commit；记录旧/新main PID、bootPid、intent的requesterPrompt:null、native唯一decide by heartbeat-registration、新delegated id/status resumed、durable tasks[]、历史direct receipts不增加、goal从disarmed自动恢复armed与watch runs前进。仅证明自己发了一条消息或native resumed不够；要核对新增任务id与旧证据。
+- **原生优先托管不等于把全局策略改成resume。** ask/ask下heartbeat可自动为已持久登记的自己requester调用公开decide，由原生完成唯一续跑；未登记候选仍人工选择。验收报告必须写清这条边界，不能将受管requester通过说成任意中断会话均自动恢复。goal仍在运行时goal_restore.settled=false，只报verified恢复，不伪称settled。
+- **发布提交把累积未发布改动与原始脏项分离。** 明确列出已核验版本范围涉及的tracked+新文件（本次22），显式git add，不把tracked .runtime运行产物、旧tgz删除、历史evidence夹入；核对暂存stat/check后再commit。既有dirty项发布后仍应保留。真实布局门禁先读脚本必需env，初始缺env不算产品回归；用存档依赖重跑并记录初始失败/成功前提。
+- **npm latest翻转以官方registry与Actions双证据为准。** Publish步骤success后registry传播可能还需数分钟；轮询官方dist-tags并保留逐次日志，首次观测时间不等于内部生效精确时刻。验官方tarball字节SHA1/SHA512匹配metadata shasum/integrity、gitHead=release commit；文件数差异先用清单归因（release同步包156+根README=157），不能缺文件或多文件未核实就发布/宣称一致。
+- **本地file→远端npm回切必须看lock/importer/integrity/实际解析路径与全文件hash，不只看package.json。** pnpm install后及DSH重启后都验证resolved=https URL、path `.pnpm/newmark2dsh@版本`不是归档；本次官方157文件LF哈希重启前后均全等。重启仍会剥pnpm-workspace六条引号，必须再次raw归档、恢复双引号并核对最终hash；文档追加需单独commit push，最终报告记录feature与docs提交。

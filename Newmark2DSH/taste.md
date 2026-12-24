@@ -2072,3 +2072,10 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 - **恢复验收：`newmate_state.watch` 跨新 boot 前进。** 旧进程 runs2482,lastRunAt09:17:27 早于 boot；新 host PID34624 11:53:47 启动后 live runs2483,lastRunAt11:54:20.312（+33s）、brief/workspaces7、agentLoop idle；同时 bundle0.3.125/三行 active、heartbeat bootPid34624、Agent API/MemoryLab只读派发和 workspace_rag_query ok。插件能加载与巡检实际恢复分开证明。
 - **本地 file tarball 安装把归档路径变成运行依赖。** profile `newmark2dsh:file:C:/…/archive/20261224-114946-install-0125-selfhost/evidence/newmark2dsh-0.3.125.tgz`；不能移动归档。发布/切回官方 registry 是后续独立步骤，本轮未 push/发布。
 - **限定 live 声称范围。** 本轮重启后实机只验证安装/active/巡检/只读派发；新增无 cwd 对话、英文 locale.describe、client remote:pluginManager UI、真实桌面输入未 live 重测。用同哈希源码、上轮专项门禁+本轮 live 巡检作为分层证据，报告明列边界。
+
+## 2026-12-24 · 0.3.125 发布与 registry 切换（Newmark2DSH 0.3.125 / DSH 0.4.0-alpha.1）
+
+- **feature commit 只加验收过的迁移/安装文件。** cd62908c 28 files +377/−68：迁移核心、7 manifests 0.3.125、新compat门禁、README/VERSION、migration/install docs；不夹带 `.runtime`、旧tgz删除、旧未跟踪备份。发布仓 sync `copied155 changed14 removed0` deps{}五组件0.3.125，guard pass，release f43adca + annotated tag v0.3.125 object09efafa… push。
+- **监控日志保留时间序列。** `monitor-release.ps1` 每8秒记录 npm latest 与 gh run；起点 latest0.3.124/run in_progress，14:48:29.722 首次0.3.125，14:48:43 run completed/success，14:48:47.846 SUCCESS。官方 metadata/tarball/解包哈希与 Actions jobs JSON 全归档；官方 tarball SHA256 D0D238…、bytes1593509，SHA1=shasum、SHA512=integrity；15关键文件三处LF哈希相等。
+- **profile registry恢复验收三件套：依赖/锁/实际解析。** before file归档tgz→after固定0.3.125，pnpm install exit0；lock importer/integrity与官方一致；pnpm list resolved=https registry URL、path `.pnpm/newmark2dsh@0.3.125`；安装15关键文件对官方解包LF哈希全等，重启后再比一次。
+- **重启后再次剥 YAML 引号是稳定复现，发布后同样要修。** 系统 pnpm install 后保留引号，DSH重启后六条裸写；恢复raw/requoted并核对最终 after hash。重启后 plugin_manager bundle source=`newmark2dsh@0.3.125`（非file）三行active；newmate watch runs2489/lastRunAt14:52:09.301晚于boot14:51:46，brief7、Agent API/MemoryLab/workspace RAG只读成功，errors mtime未变。

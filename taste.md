@@ -2336,3 +2336,10 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - **自托管恢复的 P0 证据是持久计数器/时间戳跨进程前进。** 安装前 `watch.runs=2482,lastRunAt=09:17:27` 早于旧 boot；重启后新 boot 11:53:47，live 两次采样 `runs=2483,lastRunAt=11:54:20.312`、brief/workspaces=7、agentLoop idle；加 bundle/rows active 与 read-only dispatch。说明新接口真正恢复后台巡检，不只是插件能 import。
 - **本地 file 安装会深度绑定归档物理路径。** profile 依赖指向 `archive/.../evidence/newmark2dsh-0.3.125.tgz` 且 lock/pnpm path 也记录；该归档成为运行态依赖，不能删/移。未发布前不声称官方 registry 安装；后续发布后要按既有流程把依赖切回固定版本 registry 并重启复核。
 - **live 自托管范围和单测分层写清。** 本轮验证了安装/激活/工作区巡检/只读工具派发；无 cwd 新对话、英文 locale、客户端更新面板、真实桌面输入未在 live 新测，只由同哈希源码与上轮专项门禁支撑。报告分别列实测、瞬态错误、环境修复、未测边界。
+
+## 2026-12-24 · 发布/切回 registry：以官方 registry 与 workflow 完成双证据验收，重启后仍核对依赖与巡检
+
+- **发版成功要同时满足三件事：tag/commit 对上、Actions success、官方 npm latest 翻转。** 主仓 feature cd62908c push 回读一致；发布仓 f43adca annotated tag v0.3.125 push；run 51529067044 completed/success；npm latest 14:48:29.722 从0.3.124→0.3.125，monitor 14:48:47.846 SUCCESS。记录每段实测时间与原始 JSON/日志。
+- **npm registry metadata 是官方包的最终口径。** `0.3.125` gitHead=f43adca、shasum=86c362…、integrity=sha512-99ZH6…；下载官方 tarball1593509 bytes SHA256 D0D238…，SHA1/SHA512 分别匹配 shasum/integrity；官方解包15关键文件 LF 归一化SHA对 workspace/发布仓全等。本地候选 tgz 字节不可冒充官方包。
+- **切回远端要有独立前后证据。** before依赖 file:归档tgz，after固定0.3.125；pnpm install exit0，lock importer与integrity对齐官方，`pnpm list --json` resolved 为 registry URL、path `.pnpm/newmark2dsh@0.3.125`，安装15关键文件对官方 all_equal（重启前后各一次）。`package.json`/lock hash变化、cordis.patch不变、两个link保留。
+- **registry切换后仍需重启并再次处理 YAML 引号。** 本轮 pnpm CLI install 后六条引号保留，但 DSH 重启后又剥掉，需再次恢复并核对最终hash；重启后 pnpm list再次 exit0，bundle source显示registry包而非file，三行active，watch.runs2489/lastRunAt14:52:09.301（host14:51:46后23s）、brief7；errors无新增。文档追加以 after hash 匹配为准，再单独 docs commit push。

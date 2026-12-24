@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';import {createRequire} from 'node:module
 import {createLlmStreamFn,collectAssistant,toRequestMessage} from '../packages/newmark-core/components/agent-api/lib/llm-seam.js';
 import {verifyModelAvailable} from '../packages/newmark-core/components/agent-api/lib/core-model.js';
 import {requireVision} from '../packages/newmark-core/components/agent-api/lib/visual.js';
-const require=createRequire(process.env.DSH_TEST_PROFILE||'C:/Users/12252/.dsh/profiles/desktop/package.json');
-const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
-const {LlmRuntime,LlmAdapter,BlockAssembler}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm')));
+// Resolve the installed DSH package itself (not the profile's transitive pnpm tree or a global CLI).
+// The default anchor lives inside app.asar, so run this gate with ELECTRON_RUN_AS_NODE=1.
+const testAnchor=process.env.DSH_TEST_PROFILE||'C:/Users/12252/AppData/Local/Programs/DeepSeek Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json';
+let require;try{require=createRequire(testAnchor);require.resolve('@deepseek-ai/cordis');require.resolve('@deepseek-ai/dsh-llm');}catch(error){console.error('PREMISE ABSENT: cannot resolve DSH runtime from '+testAnchor+'; run with ELECTRON_RUN_AS_NODE=1 using the installed Electron executable or set DSH_TEST_PROFILE to the running DSH package.json: '+String(error?.message||error));process.exit(2);}
+const cordisEntry=require.resolve('@deepseek-ai/cordis'),llmEntry=require.resolve('@deepseek-ai/dsh-llm');
+console.log('DSH_TEST_PROFILE='+testAnchor);console.log('resolved cordis='+cordisEntry);console.log('resolved dsh-llm='+llmEntry);
+const {Context}=await import(pathToFileURL(cordisEntry));
+const {LlmRuntime,LlmAdapter,BlockAssembler}=await import(pathToFileURL(llmEntry));
 let count=0;const check=(name,value)=>{assert.ok(value,name);console.log(`ok ${++count} - ${name}`);};
 const ctx=new Context(),llm=new LlmRuntime(ctx),calls=[];
 class PluginFixture extends LlmAdapter {

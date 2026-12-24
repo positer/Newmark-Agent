@@ -14,8 +14,8 @@ const { ToolRuntime } = await load('dsh-tools');
 const { SystemPrompt } = await load('dsh-system-prompt');
 const { NativeToolRegistry } = await load('dsh-tool-registry-native');
 const ctx = new Context();
-new SystemPrompt(ctx, {});
-const tools = new ToolRuntime(ctx, {});
+new SystemPrompt(ctx, SystemPrompt.Config({}));
+const tools = new ToolRuntime(ctx, ToolRuntime.Config({}));
 tools.setRoot(new NativeToolRegistry());
 assert.equal(typeof tools.setHosts, 'function');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'newmark-host-'));
@@ -27,7 +27,9 @@ try {
   mount = await mountCore({ packagesDir, root, services: { tools } });
   assert.equal(mount.composed.length, 5, mount.logs.join('\n'));
   const entries = tools.getAll();
-  assert.equal(entries.length, 37);
+  // 42 registrations: the original 37 plus the five global workspace_rag_* active tools (0.3.122+).
+  assert.equal(entries.length, 42);
+  assert.deepEqual(entries.slice(0, 5).map((t) => t.name), ['workspace_rag_query', 'workspace_rag_read', 'workspace_rag_remember', 'workspace_rag_forget', 'workspace_rag_checkpoint']);
   const independent = ['memory_lab_read','memory_lab_query','memory_lab_root_tags','memory_lab_subtag_tree',
     'agent_api_state','agent_api_catalog','heartbeat_activity','goal_restore','newmate_state'];
   assert.deepEqual(entries.filter(t => t.host === 'independent').map(t => t.name).sort(), independent.sort());
@@ -35,8 +37,8 @@ try {
   assert(!tools.get('newmate_shell'));
   // Bind a synthetic target at the registry boundary. No SSH transport or external device.
   const second = new Context();
-  new SystemPrompt(second, {});
-  const remote = new ToolRuntime(second, {});
+  new SystemPrompt(second, SystemPrompt.Config({}));
+  const remote = new ToolRuntime(second, ToolRuntime.Config({}));
   remote.setRoot(new NativeToolRegistry());
   for (const definition of entries) remote.register({ ...definition, resolveHost: () => ({ id: 'fixture', cwd: '/test' }) });
   const call = (registry, name, args = {}) => executeOne(registry, { callId: 'test-' + name, name, agent: { session: { id: 'fixture' } }, arguments: args });
@@ -48,7 +50,7 @@ try {
     }
     console.log('ok local and switched', name);
   }
-  for (const name of ['computer_use','memory_lab_reindex','agent_api_send','newmate_task','heartbeat_restart']) {
+  for (const name of ['computer_use_fast','memory_lab_reindex','agent_api_send','newmate_task','heartbeat_restart']) {
     const result = await call(remote, name);
     assert.equal(result.isError, true);
     assert.match(JSON.stringify(result), /HOST_UNSUPPORTED|runs only on the local host/);
@@ -62,7 +64,7 @@ try {
   }
   assert.equal(calls, 3);
   assert.equal(starts, 1);
-  console.log('PASS five components, 37 registrations, host routing and CU overlay');
+  console.log('PASS five components, 42 registrations, host routing and CU overlay');
 } finally {
   await mount?.dispose();
   fs.rmSync(root, { recursive: true, force: true });

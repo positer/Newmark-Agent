@@ -2311,3 +2311,28 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - **官方 tarball 哈希对 registry，不用本地 pack 哈希冒充。** 本轮官方 tarball 1592714 bytes / SHA256 `E141F031…`，SHA1=shasum、SHA512=integrity；本地候选 1582409 bytes/`FC9E33E5…` 因发布仓 LF 规范化不同是预期。下载官方 tgz → 校验大小/两种哈希 → 解包 → 关键实现文件 LF 归一化 SHA256 与工作区/发布仓三方比较，9文件全等才可宣称官方产物=本机实现。
 - **registry 回切只改 profile 主依赖并逐层核对。** 把 `dependencies.newmark2dsh` 从 `file:…tgz` 改为固定版本字符串，保留其它 link: 依赖；在 profile 跑 `pnpm install --no-frozen-lockfile --registry=https://registry.npmjs.org`。之后同时核对 `pnpm list newmark2dsh --depth 0 --json` 的 version/resolved(registry URL)/path(`.pnpm/newmark2dsh@0.3.124/...`)、lock 的 `newmark2dsh@0.3.124` resolution.integrity=官方、安装 manifest 的 repository、安装文件对官方解包 all_equal；不能只看 exit0 或版本号。
 - **重启会把 pnpm-workspace.yaml scoped 引号再次剥掉，且未加引号时 pnpm list 直接失败。** 安装后/重启后都先保存 as-written YAML；恢复全部 `@deepseek-ai/...` 为双引号，再重跑 `pnpm list --depth 0 --json` 确认 exit0 与 registry resolved/path，最后再回读安装文件=官方解包。profile before/after 与 restart 快照、官方 metadata/tgz/extract、github-run/jobs、monitor log、pnpm 输出全部归档；报告明确 supersedes 上一段“未发布/本地file”状态，并写清无 token/凭据入库。
+
+## 2026-12-24 · DSH 0.4.0-alpha.1 升级审计：字段移除会静默断后台，接口升级要量到实体形状
+
+- **服务还在 ≠ 返回对象还兼容。** `workspaceRegistry` 服务名与 `resolveByPath/attachSession` 仍在，但 DSH 0.4 的 `WorkspaceEntity` 去掉了 `Workspace.path/status()`，把目录移到 environment。插件两处 `entry?.path` 都因可选链静默变空：NewMate 工作区后台监视不再收集根（`no_workspace` 提前返回且不写 `lastRunAt`，只 warn 不落 errors.jsonl），新对话在无显式/继承 cwd 时回退恒失败。升级审计要同时读宿主 `list()` 返回对象的成员和插件对字段的可选读取；不能用“插件 active/工具还在”替代功能验收。
+- **后台能力是否还活着，用持久时间戳对进程启动时间。** live `newmate_state.watch.enabled=true, intervalMinutes=30` 但 `lastRunAt` 早于宿主启动两分钟且超过一个首跑+周期仍不动，配合源码提前返回路径可证明巡检没执行；只看进程无报错/NewMate 自己还能跑模型会漏报。
+- **静默降级必须单列。** `settings.get('locale')` 在 0.4 上不存在，但读取被 try/catch 包住，结果无条件回退 `zh/客户端同步值`，errors.jsonl 无记录；这类不能用“无异常”判为兼容。后台/无界面/同步前路径也会默认语言错误，要加英文宿主门禁。
+- **0.4 升级项先按真实导入/监听/调用筛，不靠词命。** `agent_api_send` 自己的 `outputSchema` 与 DSH subagent 被移除的 `outputSchema` 无关；`llm-seam.js` 只在注释提 `agent/request-error`；预设已直接挂 `tool-registry-ptc`。真正命中的是 Workspace 实体字段、预设退役包声明、新宿主预设行（`progress-updates`），以及两处仍工作但已弃用契约（点号 `remote.pluginManager`、`sessionProjections.stateOf(session,key)`）。退役/禁用行仍应清理：live 可能暂时宽容，宿主自带校验门禁会红。
+- **门禁默认环境可能比插件先坏，旧绿/旧红都不能直接搬到新宿主。** 本轮 `verify-dsh-hosts` 默认 `DSH_APP_ROOT` 已失效，强制新 ASAR 后又因 `new SystemPrompt(ctx,{})` 缺 0.4 `config.toolOrder` 在断言前崩；它是夹具不适配，不是插件通过/失败。`verify-dsh-native-model-seam` 普通 node 从 profile `createRequire` 会解析到全局 npm 的旧 `dsh-llm@0.3.0-rc.3`，只有 Electron Node+显式 `DSH_TEST_PROFILE` 指实际 ASAR 才是对运行版本测试。测试证据必须写清解析到的安装版本；夹具只复现旧构造形状也不能证明新宿主返回对象兼容。
+- **只读审计也要有可复核证据与边界。** 报告分别列 live 只读（通过/失败/时间）、安装态源码契约、门禁、未做分支（真实输入/新建对话/付费模型轮/GUI 页面）；不把旧夹具失败写成插件回归，不把插件 active 写成全部功能正常。文档冲突要说明：README 仍写 0.3 系列验证，需修复并验收后才改对外支持声明。
+
+## 2026-12-24 · DSH 0.4 兼容迁移：字段被移除就换 owning 接口，回退只作兼容层
+
+- **移除的字段不能只靠 optional chaining 保住调用。** `Workspace.path` 在 0.4 被删后，`entry?.path` 只是静默得空；正确迁移是 `defaultEnvironmentId → registry.environments.mainDirectory(id)`，旧 `path` 仅回退，单个 stale environment 跳过而不吞掉其他工作区。把目录解析收成一个共享 helper，后台 `monitorRoots` 与对话 `resolveCwd` 共用；修后门禁要同时覆盖 0.4 实体形状（无 path）、旧 `.path` 回退与 stale env，而不能只测旧 fixture。
+- **新 settings 是表单描述接口，不是 KV `get`。** DSH 0.4 的 `settings.describe()` 返回 `[{ns,value,...}]`；读 locale 从 `ns==='locale'` 的 `value.preference` 取，旧 `.get('locale')` 只留作回退。迁移后要验证动态变化（describe 每次重读）、无 `get` 方法与旧宿主回退，避免 try/catch 把接口不兼容吞成默认 zh。
+- **弃用 API 要迁到 owning service，并保留旧宿主回退。** 恢复对话预设优先 `agentPresets.presetForSession(session)`，旧 `sessionProjections.stateOf(session,key)` 只在无新方法/空结果时调用；客户端关联服务键用冒号 `remote:pluginManager`（属性访问仍 `child.remote.pluginManager`），不要继续使用只靠临时归一化的点号键。
+- **预设 parity 同时抓“已退役”和“宿主新增”。** DSH 0.4 不再提供 workflow/Ralph 包，禁用行也要删；宿主自带 standard/ptc/cordis 新增 `progress-updates`，Dev/rDev 同步声明（无 config）并移除退役行后 `verify-preset-patch` 34/34。更新行数断言 27/26，而不是保留旧 26/25。
+- **测试夹具必须跟宿主构造与解析路径一起迁移。** 实际 DSH 0.4 服务用解析后的 `SystemPrompt.Config({})`/`ToolRuntime.Config({})`；直接 `new SystemPrompt(ctx,{})` 在断言前 TypeError。ASAR 安装需要 Electron `ELECTRON_RUN_AS_NODE=1`；seam 门禁默认用 `profile/package.json` 会命中全局旧 CLI，改为默认指向安装态 `@deepseek-ai/dsh/package.json` 并对普通 node 明确 PREMISE ABSENT。对不是本轮的旧残红（旧 output-boundary 公开工具名/整树哈希）要还原无关改动并如实列为未全绿，不冒充回归也不冒充全过。
+
+## 2026-12-24 · 安装/自托管校验：安装成功也要重启后量 live，引号与半更新是环境事实
+
+- **`plugin_manager install_bundle` 的成功以返回字段为准，restart-required 必须真正重启后再验收。** 本轮安装返回 `changed:true,version:0.3.125,application:'restart-required',restartReason:'unmanaged-plugin'`；安装期间旧进程热重载出现 `compose_failed`（新 index.js 导入 workspace-diff.js 的新 export 但文件替换非原子）。记录该瞬态 compose错误与时间，重启后确认无新错误、122/122安装文件LF哈希等于源码、插件三行 active；不能把安装后旧进程当新版本已 live，也不能把瞬态错误隐去或当最终失败。
+- **本机 profile 的 scoped `pnpm-workspace.yaml` 引号会在安装器与重启后反复被剥掉。** 首次安装失败 `exitCode1` bad indentation 6:9，补六条双引号后安装成功；安装器写回裸值再修；重启又写回裸值再修。预归档原始/修复版本，最终只改引号跑 `pnpm list --json` exit0；profile最终 hash 对快照。安装失败返回 `changed:false` 也要保留证据，不重试到隐藏。
+- **自托管恢复的 P0 证据是持久计数器/时间戳跨进程前进。** 安装前 `watch.runs=2482,lastRunAt=09:17:27` 早于旧 boot；重启后新 boot 11:53:47，live 两次采样 `runs=2483,lastRunAt=11:54:20.312`、brief/workspaces=7、agentLoop idle；加 bundle/rows active 与 read-only dispatch。说明新接口真正恢复后台巡检，不只是插件能 import。
+- **本地 file 安装会深度绑定归档物理路径。** profile 依赖指向 `archive/.../evidence/newmark2dsh-0.3.125.tgz` 且 lock/pnpm path 也记录；该归档成为运行态依赖，不能删/移。未发布前不声称官方 registry 安装；后续发布后要按既有流程把依赖切回固定版本 registry 并重启复核。
+- **live 自托管范围和单测分层写清。** 本轮验证了安装/激活/工作区巡检/只读工具派发；无 cwd 新对话、英文 locale、客户端更新面板、真实桌面输入未在 live 新测，只由同哈希源码与上轮专项门禁支撑。报告分别列实测、瞬态错误、环境修复、未测边界。

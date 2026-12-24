@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MONITOR_DEFAULTS, enumerateDirectories, scanWorkspace, diffSnapshots, scoreDiff, settle, evaluateWorkspaces, attributeDiff, uniqueRoots, planWorkspaces, heatOf } from '../packages/newmark-core/components/newmate/lib/workspace-diff.js';
+import { MONITOR_DEFAULTS, enumerateDirectories, scanWorkspace, diffSnapshots, scoreDiff, settle, evaluateWorkspaces, attributeDiff, uniqueRoots, planWorkspaces, heatOf, workspaceDirectoryOf, workspaceDirectories } from '../packages/newmark-core/components/newmate/lib/workspace-diff.js';
 import { DIGEST_DEFAULTS, classifyPath, directoryOf, surveyChanges, summariseChanges, digestBlock } from '../packages/newmark-core/components/newmate/lib/change-digest.js';
 import { createNewMate } from '../packages/newmark-core/components/newmate/component.js';
 
@@ -51,6 +51,26 @@ check('every registered workspace is planned, including one nested inside anothe
 const outerPlan = planned.find((entry) => entry.root === outer);
 check('the parent does not descend into the nested workspace, so nothing is counted twice', outerPlan.skip.length === 1 && outerPlan.skip[0] === inner);
 check('duplicates collapse and relative paths are never watched', uniqueRoots([path.join(root, 'a'), path.join(root, 'a')]).length === 1 && uniqueRoots(['relative/path', '']).length === 0);
+// DSH 0.4 dropped Workspace.path: registered entities carry defaultEnvironmentId and the owning
+// environments service answers mainDirectory(id). Old hosts keep the legacy path fallback.
+{
+  const envOne = path.join(root, 'workspace-04-one');
+  const envTwo = path.join(root, 'workspace-04-two');
+  const modernRegistry = {
+    environments: { mainDirectory: (id) => ({ envOne, envTwo })[id] ?? (() => { throw Error('unknown environment ' + id); })() },
+    list: async () => [
+      { id: 'w1', defaultEnvironmentId: 'envOne', sessionIds: [] },
+      { id: 'w2', defaultEnvironmentId: 'envTwo', sessionIds: [] },
+      { id: 'broken', defaultEnvironmentId: 'missing', sessionIds: [] },
+    ],
+  };
+  const modernDirs = await workspaceDirectories(modernRegistry);
+  check('DSH 0.4 workspace entities resolve directories through environments.mainDirectory(defaultEnvironmentId)', modernDirs.length === 2 && modernDirs[0] === envOne && modernDirs[1] === envTwo && !('path' in (await modernRegistry.list())[0]), JSON.stringify(modernDirs));
+  const legacyEntry = { path: path.join(root, 'workspace-03') };
+  check('legacy Workspace.path remains a fallback when the new environment interface is absent', workspaceDirectoryOf({}, legacyEntry) === legacyEntry.path && workspaceDirectoryOf(modernRegistry, { path: legacyEntry.path, defaultEnvironmentId: 'missing' }) === legacyEntry.path);
+  const modernBridgeSource = fs.readFileSync(new URL('../packages/newmark-core/components/newmate/index.js', import.meta.url), 'utf8');
+  check('NewMate monitor collects roots through the shared DSH 0.4 workspace helper', modernBridgeSource.includes('workspaceDirectories(registry)') && !modernBridgeSource.includes("entry?.path"));
+}
 {
   const carveRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'newmark-diff-carve-'));
   const parent = path.join(carveRoot, 'parent');

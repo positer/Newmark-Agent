@@ -140,6 +140,22 @@ check('a host with no authorisable model refuses instead of creating an undelive
 const noAgents = await build({ agents: () => undefined }).create({ prompt: 'x', cwd: workspace });
 check('a host without the agents service refuses instead of throwing', refused(noAgents, 'agents_unavailable'));
 
+// DSH 0.4: WorkspaceEntity has no path; the directory lives in environments.mainDirectory(defaultEnvironmentId).
+const modernRegistry = {
+  list: async () => [{ id: 'registered-04', title: 'DSH 0.4 workspace', defaultEnvironmentId: 'env-04', sessionIds: [] }],
+  environments: {
+    mainDirectory: (id) => {
+      if (id !== 'env-04') throw Error('unknown environment ' + id);
+      return workspace;
+    },
+  },
+  resolveByPath: async (p) => ({ attachSession: async (id) => { attached.push(id); order.push('attach:' + id); } }),
+};
+const modernBridge = build({ workspaces: () => modernRegistry });
+const fromEnvironment = await modernBridge.create({ prompt: '使用 DSH 0.4 的工作区环境' });
+check('a DSH 0.4 workspace entity without path resolves its default environment main directory', fromEnvironment.ok === true && fromEnvironment.cwd === fs.realpathSync(workspace) && !('path' in (await modernRegistry.list())[0]) && attached.includes(fromEnvironment.sessionId));
+await modernBridge.stop();
+
 // Default workspace: inherited from the run's own conversation, never guessed from process.cwd().
 const other = path.join(root, 'other');
 fs.mkdirSync(other, { recursive: true });

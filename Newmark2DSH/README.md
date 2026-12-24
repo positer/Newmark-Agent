@@ -40,10 +40,11 @@ NewMate 同一轮可并行读取两个不同窗口，任一路空闲后接手下
 
 ## 从一次聊天，到持续的工作与陪伴
 
-### DSH 0.3 系列适配
+### DSH 0.4 系列适配（兼容 0.3 系列旧接口）
 
-已用 Windows x64 的 0.3 系列预览版 运行时验证。切换执行主机后，MemoryLab 的读取、检索和标签导航仍查询共享库，Agent API 可查询状态和目录，NewMate 可以查看状态，heartBeat 可以查询会话活动及按原有身份校验恢复目标。更改记忆、调用其他工具、桌面操作和重启仍需本机执行。远程主机测试使用模拟目标，未连接 SSH。
+当前版本已迁移到 DSH 0.4 系列预览版接口；工作区、设置与预设读取保留 0.3 系列旧接口回退：NewMate 从 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 解析已注册工作区目录，恢复后台工作区巡检与无显式/继承 cwd 的新对话目录回退；宿主语言偏好优先从 `settings.describe()` 的 `locale.preference` 读取；恢复对话时优先调用 `agentPresets.presetForSession(session)`；客户端更新管理子插件使用 `remote:pluginManager` 关联服务键；Dev/rDev 声明宿主新增的 `progress-updates` 行，并移除 DSH 0.4 已不安装的 workflow/Ralph 退役行。
 
+此前在 Windows x64 的 0.3 系列预览版上记录的主机切换行为保持：切换执行主机后，MemoryLab 的读取、检索和标签导航仍查询共享库，Agent API 可查询状态和目录，NewMate 可以查看状态，heartBeat 可以查询会话活动及按原有身份校验恢复目标。更改记忆、调用其他工具、桌面操作和重启仍需本机执行。远程主机测试使用模拟目标，未连接 SSH。
 
 想象你正在维护一个长期项目：MemoryLab 留下项目约定和研究线索，下一次需要时可按标签找回；Dev 在代码仓库里规划、实现并整理记录；ComputerUse 打开只能通过窗口操作的应用；NewMate 根据已有记忆回应你，也能在约定时间激活一轮对话或发送原文提醒。更新宿主前登记后续任务，heartBeat 会在新进程就绪后交接，让原对话在重启后收到已经登记的后续任务。
 

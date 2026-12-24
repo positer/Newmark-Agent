@@ -1028,13 +1028,13 @@ check('Dev keeps its roster position', /^ {8}order: 2\.5$/m.test(devBlock));
 check('rDev is its own identity, next to Dev in the roster', /^ {8}id: rdev$/m.test(rdevBlock) && /^ {8}name: rDev$/m.test(rdevBlock));
 check('rDev sits immediately after Dev', /^ {8}order: 2\.6$/m.test(rdevBlock));
 check(
-  'Dev carries all twenty-six plugins',
-  (devBlock.match(/^ {10}- id: /gm) || []).length === 26,
+  'Dev carries all twenty-seven plugins',
+  (devBlock.match(/^ {10}- id: /gm) || []).length === 27,
   `Dev plugin rows: ${(devBlock.match(/^ {10}- id: /gm) || []).length}`,
 );
 check(
-  'rDev carries all twenty-five',
-  (rdevBlock.match(/^ {10}- id: /gm) || []).length === 25,
+  'rDev carries all twenty-six plugins',
+  (rdevBlock.match(/^ {10}- id: /gm) || []).length === 26,
   `rDev plugin rows: ${(rdevBlock.match(/^ {10}- id: /gm) || []).length}`,
 );
 for (const [label, block] of [['Dev', devBlock], ['rDev', rdevBlock]]) {
@@ -1525,6 +1525,7 @@ function runChildGate(target) {
 
 for (const [label, script] of [
   ['activation harness', 'verify-newmark-core-activation.mjs'],
+  ['DSH 0.4 compatibility interfaces', 'verify-dsh-040-compat.mjs'],
   ['client harness', 'verify-newmark-core-client.mjs'],
   ['packaging gate', 'verify-newmark-core-package.mjs'],
   /* The numbering is not semver: `0.<sub-components added>.<everything else>`, and neither

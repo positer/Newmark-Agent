@@ -17,7 +17,7 @@
 
 ## Newmark2DSH 插件
 
-本地构建已在 DSH 0.3 系列预览版 的原生工具注册表上验证五个组件。安装与验证范围见 [Newmark2DSH](Newmark2DSH/README.md)。
+本地构建已适配 DSH 0.4 系列预览版的原生工具注册表及工作区、设置与预设接口，旧接口仅作兼容回退。安装与验证范围见 [Newmark2DSH](Newmark2DSH/README.md)。
 
 
 NewMate 在开启陪伴时按本地时段显示问候，文案随日期轮换。它还支持可热重载且随版本增补新成员的 pretoken 检查与通信工具族，以及按模型窗口预算执行的长期对话衔接。

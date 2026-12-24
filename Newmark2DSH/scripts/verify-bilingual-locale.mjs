@@ -92,6 +92,33 @@ check(
   check('DSH host settings preference en-GB resolves to en', hostLocale.current() === 'en' && hostLocale.isEn() === true);
 }
 
+{
+  // DSH 0.4 settings is a live form registry: `describe()` returns [{ ns, value }], with no get().
+  let hostPref;
+  let described = 0;
+  const modernSettings = {
+    describe() {
+      described += 1;
+      return [
+        { ns: 'llm-deepseek', value: {} },
+        { ns: 'locale', value: hostPref === undefined ? {} : { preference: hostPref } },
+      ];
+    },
+  };
+  const hostLocale = createHostLocale({
+    get(name) { return name === 'settings' ? modernSettings : undefined; },
+  });
+  check('DSH 0.4 settings.describe leaves locale unset without requiring settings.get', hostLocale.current() === 'zh' && described === 1 && !('get' in modernSettings));
+  hostLocale.setClientLocale('en');
+  check('DSH 0.4 client locale sync remains the fallback below the host form', hostLocale.current() === 'en');
+  hostPref = 'zh-CN';
+  check('DSH 0.4 form value locale.preference takes precedence over the client fallback', hostLocale.current() === 'zh');
+  hostPref = 'en-GB';
+  check('DSH 0.4 form value en-GB resolves dynamically to en', hostLocale.current() === 'en' && hostLocale.isEn() === true);
+  hostPref = undefined;
+  check('clearing the DSH 0.4 form preference falls back to the client locale', hostLocale.current() === 'en');
+}
+
 /* ----------------------------------------------------- 2. locale/*.json parity */
 console.log('');
 console.log('# locale/zh.json & locale/en.json');

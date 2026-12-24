@@ -54,7 +54,7 @@ import { pathToFileURL } from 'node:url';
 /* ------------------------------------------------------------------ the installation --- */
 
 /** The DSH installation this repository's gates read. Overridable, like every other gate. */
-export const DEFAULT_DSH_APP_ROOT = 'C:/Users/12252/AppData/Local/Programs/DSH Desktop/resources/app';
+export const DEFAULT_DSH_APP_ROOT = 'C:/Users/12252/AppData/Local/Programs/DeepSeek Harness/resources/app.asar/dsh';
 
 export function dshAppRoot(env = process.env) {
   const configured = typeof env?.DSH_APP_ROOT === 'string' ? env.DSH_APP_ROOT.trim() : '';

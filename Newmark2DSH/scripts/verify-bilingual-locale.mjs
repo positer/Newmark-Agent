@@ -633,7 +633,7 @@ function runClientVm({ withLocaleService = true, initialLocale = 'zh' } = {}) {
   const text = absent.textOf(absent.renderTree(configSeat.Component).tree);
   check(
     'client defaults to zh when ctx.locale is absent',
-    text.includes('组件管理') && text.includes('准用模型') && text.includes('版本管理'),
+    text.includes('组件管理') && text.includes('准用模型') && text.includes('核心运行') && text.includes('陪伴与互动') && text.includes('通道与外观') && text.includes('系统与更新'),
     text.slice(0, 160),
   );
 }
@@ -645,9 +645,14 @@ function runClientVm({ withLocaleService = true, initialLocale = 'zh' } = {}) {
   const mateSeat = vmEnv.seats.find((s) => s.name === 'main' && s.entry.options.key === 'newmate').entry;
 
   const renderConfigSection = (sectionId) => {
-    const first = vmEnv.renderTree(configSeat.Component);
-    const navBtn = vmEnv.findAll(first.tree, (n) => n.props?.['data-config-nav'] === sectionId)[0];
-    navBtn?.props?.onClick?.();
+    // The embedded plugin mount uses four horizontal domain buttons and stage subtabs.
+    const groupId = (sectionId === 'components' || sectionId === 'model') ? 'runtime' : sectionId.startsWith('companion-') ? 'companion' : (sectionId === 'wechat' || sectionId === 'desktop') ? 'channels' : 'system';
+    const groupBtn = vmEnv.findAll(vmEnv.renderTree(configSeat.Component).tree, (n) => n.props?.['data-config-group'] === groupId)[0];
+    groupBtn?.props?.onClick?.();
+    if (sectionId !== 'update') {
+      const subBtn = vmEnv.findAll(vmEnv.renderTree(configSeat.Component).tree, (n) => n.props?.['data-config-subtab'] === sectionId)[0];
+      subBtn?.props?.onClick?.();
+    }
     return vmEnv.textOf(vmEnv.renderTree(configSeat.Component).tree);
   };
 

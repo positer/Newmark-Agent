@@ -206,7 +206,8 @@ async function verifyConfigMenu(page,name){
   await page.goto(url+'/?seat=plugin');
   await page.locator('.nmc-shell').waitFor();
   assert.equal(await page.locator('[data-config-section]').count(),1);
-  await page.locator('[data-config-nav="companion-proactive"]').click();
+  await page.locator('[data-config-group="companion"]').click();
+  await page.locator('[data-config-subtab="companion-proactive"]').click();
   await page.locator('[data-config-section="companion-proactive"]').waitFor();
   await page.screenshot({path:path.join(evidence,'plugin-config-companion.png')});
   pass(name+' plugin mount and NewMate mount share the identical multi-level menu layout without overflow');

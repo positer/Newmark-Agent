@@ -151,8 +151,8 @@ const cardCode = cardCss.replace(/\/\*[\s\S]*?\*\//g, '');
 const cardSelectors = [];
 for (const match of cardCode.matchAll(/([^{}]+)\{/g)) {
   const head = match[1].trim();
-  // A media condition is not a selector; its nested selectors are still audited.
-  if (!head || /^@media\b/.test(head)) continue;
+  // An @media/@container condition is not a selector; its nested selectors are still audited.
+  if (!head || /^@(media|container)\b/.test(head)) continue;
   for (const one of head.split(',')) if (one.trim()) cardSelectors.push(one.trim());
 }
 const DECLARED_UNSCOPED = ['[data-plugin-rows]'];
@@ -277,14 +277,18 @@ for (const part of ['ConfigPage', 'ConfigSection', 'ConfigCard', 'ConfigRow', 'C
 check(
   'the format stylesheet is one generation: no selector is defined twice',
   (() => {
-    // A media-query override is the one sanctioned repetition: same rule, different
-    // viewport. Any other second definition is an accretion like the two generations this
-    // stylesheet replaced, where the later block silently overrode the earlier one.
+    // A conditional override is the one sanctioned repetition: same rule, different
+    // available width. @media and @container blocks are both stripped before counting,
+    // so any other second definition still fails like the two generations this stylesheet
+    // replaced, where the later block silently overrode the earlier one.
     const strip = (css) => {
       let out = '', index = 0;
       while (index < css.length) {
-        const at = css.indexOf('@media', index);
-        if (at < 0) { out += css.slice(index); break; }
+        const next = /@(?:media|container)\b/g;
+        next.lastIndex = index;
+        const hit = next.exec(css);
+        if (!hit) { out += css.slice(index); break; }
+        const at = hit.index;
         out += css.slice(index, at);
         let depth = 1, cursor = css.indexOf('{', at) + 1;
         while (cursor < css.length && depth > 0) {
@@ -326,21 +330,49 @@ check(
   // (the sentence continues on the next line so the detail stays one string)
 );
 check(
-  'the list column count is the format decision, not the container width',
+  'the page reflows to the width it receives, not the browser window',
+  /\.nmc-page\{[^}]*container:nmc-page \/ inline-size/.test(cardCode) &&
+    !/@media\b/.test(cardCode) &&
+    client.includes('@container nmc-page (min-width:550px)') &&
+    !/grid-template-columns:repeat\(auto-fit/.test(cardCode),
+  'DSH 0.4 Unified detail gives the plugin config seat ~636px beside a 260px rail; viewport media queries saw a 1280px window and kept the wide layout',
+);
+check(
+  'the component list is one column by default and two columns only from 550px of its own width',
   (() => {
     const rule = (/\.nmc-list\{([^}]*)\}/.exec(cardCode) || [])[1] || '';
-    // The single-card sections (.nmc-grid) may size themselves to the container: one card
-    // always spans the row. It is the six-row component list that must not.
-    return /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(rule) && !/auto-fit|auto-fill/.test(rule);
+    // At the host's ~636px seat the old 220px sidebar left only 392px for this list:
+    // each of its two columns was 191px wide and the six rows grew to 352px tall with
+    // overlapping labels. The replacement has no auto-fit: narrow seats keep a full-width
+    // single column, while >=550px gives both columns room (304-363px measured).
+    const baseIsSingle = /grid-template-columns:minmax\(0,1fr\)/.test(rule) && !/repeat\(|auto-fit|auto-fill/.test(rule);
+    const columnOverride = /@container nmc-page \(min-width:550px\)\{\s*\.nmc-list\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}\s*\}/.test(cardCode);
+    return baseIsSingle && columnOverride;
   })(),
-  'the plugin seat is ~905 CSS px wide and the NewMate panel ~1040; an auto-fit list rendered two',
-  // (the sentence continues here so the detail stays one string)
+  'the single-card sections still span their row; only the component catalogue has a two-column state',
+);
+check(
+  'the embedded plugin mount has its own compact chrome while both mounts use one catalogue',
+  client.includes("const stripNavigation = mount === 'plugin'") &&
+    client.includes("'aria-expanded': stripNavigation ? undefined : isExpanded") &&
+    client.includes('isExpanded && !stripNavigation') &&
+    client.includes('.nmc-page[data-nmc-mount="plugin"] .nmc-shell{display:flex;flex-direction:column') &&
+    client.includes('grid-template-columns:repeat(4,minmax(0,1fr))') &&
+    /\.nmc-nav-l1-summary\{display:none/.test(cardCode),
+  'DSH 0.4 already renders the plugin hero and tabs: repeating the full masthead plus a nested vertical rail left ~392px of usable stage width',
+);
+check(
+  'row roles and notes can use the full width; the state and action own named top-right areas',
+  client.includes("h('span', { className: 'nmc-row-action' }, action)") &&
+    /\.nmc-row-action\{grid-area:action/.test(cardCode) &&
+    cardCode.includes('grid-template-areas:"dot name state action" "dot role role role" "dot note note note"'),
+  'an unwrapped fourth grid child auto-placed into the identity column and overlapped names/status at narrow widths',
 );
 check(
   'the state label and its action share one line in every row',
-  /\.nmc-row-state\{[^}]*align-self:start/.test(cardCode) &&
+  /\.nmc-row-state\{grid-area:state;align-self:start/.test(cardCode) &&
     !/\.nmc-row-state\{[^}]*align-self:center/.test(cardCode),
-  'a centred label measured 26 px below its own button, at every row height',
+  'both are top-aligned; a centred label measured 26px below its own button',
 );
 check(
   'the dead settings stylesheet is gone with the markup it styled',

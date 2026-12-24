@@ -2343,3 +2343,22 @@ Newmark2DSH 后续 README 更新须遵循 [子项目 README 首页格式约束](
 - **npm registry metadata 是官方包的最终口径。** `0.3.125` gitHead=f43adca、shasum=86c362…、integrity=sha512-99ZH6…；下载官方 tarball1593509 bytes SHA256 D0D238…，SHA1/SHA512 分别匹配 shasum/integrity；官方解包15关键文件 LF 归一化SHA对 workspace/发布仓全等。本地候选 tgz 字节不可冒充官方包。
 - **切回远端要有独立前后证据。** before依赖 file:归档tgz，after固定0.3.125；pnpm install exit0，lock importer与integrity对齐官方，`pnpm list --json` resolved 为 registry URL、path `.pnpm/newmark2dsh@0.3.125`，安装15关键文件对官方 all_equal（重启前后各一次）。`package.json`/lock hash变化、cordis.patch不变、两个link保留。
 - **registry切换后仍需重启并再次处理 YAML 引号。** 本轮 pnpm CLI install 后六条引号保留，但 DSH 重启后又剥掉，需再次恢复并核对最终hash；重启后 pnpm list再次 exit0，bundle source显示registry包而非file，三行active，watch.runs2489/lastRunAt14:52:09.301（host14:51:46后23s）、brief7；errors无新增。文档追加以 after hash 匹配为准，再单独 docs commit push。
+
+## 2026-12-24 · 配置页视觉重排的证据标准（Newmark2DSH 0.3.126）
+
+- **宿主先于组件。** 插件自己被嵌套在 DSH 主列里时，以安装态宿主的真实网格/容器约束为输入；旧版本源码是更新影响的对照，不是新画幅的依据。浏览器视口不等于组件可用宽。
+- **用容器查询，不用窗口媒体查询猜嵌入宽度。** 同一套目录按挂载改变布局/导航税：嵌入用横向域条与子标签，全幅保留两级垂直栏；不复制控件或业务逻辑。阈值（本次550/600/520/540/340）由真实渲染的盒子大小与溢出反推，后续改样式重新量。
+- **视觉验收分三层说清：** 源码令牌/命名审计；真实 bundle+ReactDOM在宿主等效几何里的截图与计算DOM；live桌面截图（未得授权时缺哪层就明说）。CUA APP_ACCESS_TIMED_OUT不重试绕过。夹具后端/壳不得写成live。测量记录需带宽度、主题、标签、前后数值与截图路径；局部误删运行时规则（本次滑块覆盖）要由计算样式捕获。
+- **实现与发布解耦。** 0.3.126清单/候选包可作为评审对象；未明确要求不publish、不改变用户profile的registry依赖，也不把候选包藏进运行依赖。文档写清未安装/未推送的边界。
+- **UI门禁结果须和总套件分开记账。** 新布局345/345与相关客户端/配置门禁绿，不等于全仓其它桌面集成绿；本轮总套件240通过/1失败/1跳过，失败项及证据必须进报告，不省略exit1。
+
+## 2026-12-24 · 原生恢复优先于插件自动续跑（Newmark2DSH 0.3.127）
+
+- 宿主若有原生session恢复（DSH 0.4 `sessionAutoResume.watch/decide`），插件不得对同一被中断回合再投第二条续跑。原生接管/失败/手动撤消均让路并留可审计delegated回执；只有插件自己的持久登记才代向原生decide，不能替用户选择未登记候选。
+- 原生不可用或policy off才legacy fallback；decide失败保持defer而非降级双投。手动选择期间插件的目标重武装也必须暂停，撤消或失败不得被复活。
+- 自动自主重启依赖host-independent工具、requester持久登记与原生API handoff；区分契约fake、真实安装源码/热载证据、尚未安装的新候选。原生手动策略需实际profile配置；未写入并核对前不得声称生效。
+
+## 2026-12-24 · 安装后debug得到的实证规则（Newmark2DSH 0.3.128）
+
+- Cordis可选服务只通过 `ctx.get` 且检查undefined；不要直接读未注入属性。不要依赖可选访问代理每次相同的对象引用，否则会误判重载并重置连接。可选服务晚mount给有界发现宽限，超时才走无服务fallback。
+- 单元fake必须模拟真实代理每次换引用、服务晚ready；安装文件hash一致与live行为正确是两回事，必须看真实持久回执/原生状态。debug探针仅改安装副本、归档后还原并重新比对。失败根因证据不足时，只记录可测事实，不用推测替代证明。

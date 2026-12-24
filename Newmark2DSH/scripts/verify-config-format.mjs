@@ -232,11 +232,16 @@ check(
 );
 const pluginGroups = pluginTree.filter((node) => node.props && node.props['data-config-group']).map((node) => node.props['data-config-group']);
 const pluginNavs = pluginTree.filter((node) => node.props && node.props['data-config-nav']).map((node) => node.props['data-config-nav']);
+const pluginSummaries = pluginTree.filter((node) => classNameOf(node) === 'nmc-nav-l1-summary');
+const leafIds = ['components', 'model', 'companion-proactive', 'companion-quiet', 'companion-watch', 'wechat', 'desktop', 'update'];
+const groupOfLeaf = id => (id === 'components' || id === 'model') ? 'runtime' : id.startsWith('companion-') ? 'companion' : (id === 'wechat' || id === 'desktop') ? 'channels' : 'system';
 check(
-  'the plugin page renders the multi-level menu groups and leaf nav items',
+  'the embedded plugin mount uses the shared four domains as a horizontal strip, not a second nested rail',
   pluginGroups.join(',') === 'runtime,companion,channels,system' &&
-    pluginNavs.join(',') === 'components,model,companion-proactive,companion-quiet,companion-watch,wechat,desktop,update',
-  'groups=' + pluginGroups.join(',') + ' navs=' + pluginNavs.join(','),
+    pluginNavs.length === 0 &&
+    pluginSummaries.length === 4 &&
+    pluginTree.some((node) => node.props && node.props['data-nmc-mount'] === 'plugin'),
+  'groups=' + pluginGroups.join(',') + ' nested leaf navs=' + pluginNavs.join(',') + ' summaries=' + pluginSummaries.length,
 );
 
 /* The NewMate settings view is reached the way the panel reaches it: the page global that
@@ -264,8 +269,9 @@ if (newmateSeat) {
   const newmateGroups = tree.filter((node) => node.props && node.props['data-config-group']).map((node) => node.props['data-config-group']);
   const newmateNavs = tree.filter((node) => node.props && node.props['data-config-nav']).map((node) => node.props['data-config-nav']);
   check(
-    'both mounts render the EXACT same Level-1 groups and Level-2 nav items',
-    newmateGroups.join(',') === pluginGroups.join(',') && newmateNavs.join(',') === pluginNavs.join(','),
+    'both mounts expose the same four domains; the full NewMate rail still lists every leaf',
+    newmateGroups.join(',') === pluginGroups.join(',') && newmateNavs.join(',') === leafIds.join(',') &&
+      tree.some((node) => node.props && node.props['data-nmc-mount'] === 'newmate'),
     'groups=' + newmateGroups.join(',') + ' navs=' + newmateNavs.join(','),
   );
   const cardTitles = (nodes) => nodes.filter((node) => classNameOf(node) === 'nmc-card-title').map((node) => textOf([node]));
@@ -273,9 +279,10 @@ if (newmateSeat) {
   const newmateCardsByNav = {};
   const pluginSectionsVisited = [];
   const newmateSectionsVisited = [];
-  for (const navId of pluginNavs) {
-    const pNav = renderPlugin().find((node) => node.props && node.props['data-config-nav'] === navId);
-    pNav?.props?.onClick?.();
+  for (const navId of leafIds) {
+    // The embedded plugin mount reaches a leaf through its domain strip, then the stage subtab.
+    renderPlugin().find((node) => node.props && node.props['data-config-group'] === groupOfLeaf(navId))?.props?.onClick?.();
+    renderPlugin().find((node) => node.props && node.props['data-config-subtab'] === navId)?.props?.onClick?.();
     const pView = renderPlugin();
     const pSec = pView.find((node) => node.props && node.props['data-config-section'])?.props?.['data-config-section'];
     if (pSec) pluginSectionsVisited.push(pSec);
@@ -289,9 +296,9 @@ if (newmateSeat) {
     newmateCardsByNav[navId] = cardTitles(nView);
   }
   check(
-    'walking every menu item switches active section identically on both mounts',
-    pluginSectionsVisited.join(',') === pluginNavs.join(',') &&
-      newmateSectionsVisited.join(',') === pluginNavs.join(',') &&
+    'walking every leaf switches the active section identically on both mounts',
+    pluginSectionsVisited.join(',') === leafIds.join(',') &&
+      newmateSectionsVisited.join(',') === leafIds.join(',') &&
       JSON.stringify(pluginCardsByNav) === JSON.stringify(newmateCardsByNav),
     JSON.stringify({ pluginCardsByNav, newmateCardsByNav }),
   );
@@ -302,22 +309,23 @@ if (newmateSeat) {
     expectedTitles.every((title) => allVisitedTitles.includes(title)),
     'visited cards: ' + allVisitedTitles.join(', '),
   );
-  // Test Level-1 group collapse/expand on companion while companion-proactive is active
-  renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'companion-proactive')?.props?.onClick?.();
-  renderPlugin().find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
-  const collapsedTree = renderPlugin();
+  // The vertical NewMate rail keeps its two-level tree: collapse a group whose leaf is active.
+  renderNewmate().find((node) => node.props && node.props['data-config-nav'] === 'companion-proactive')?.props?.onClick?.();
+  renderNewmate().find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
+  const collapsedTree = renderNewmate();
   const visibleCompanionNavs = collapsedTree
     .filter((node) => node.props && typeof node.props['data-config-nav'] === 'string' && node.props['data-config-nav'].startsWith('companion-'));
   const companionSubtabs = collapsedTree.filter((node) => node.props && typeof node.props['data-config-subtab'] === 'string');
   check(
-    'clicking an active multi-item Level-1 group collapses its sidebar children while keeping stage subtabs',
+    'in the NewMate rail, clicking an active multi-item group collapses its children while keeping stage subtabs',
     visibleCompanionNavs.length === 0 && companionSubtabs.length === 3,
     `visibleCompanionNavs=${visibleCompanionNavs.length} subtabs=${companionSubtabs.length}`,
   );
-  // Re-expand and reset plugin & newmate back to components for HTML dump and downstream assertions
+  // Re-expand and reset both mounts to components for the HTML dump and downstream assertions.
   collapsedTree.find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
-  renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
   renderNewmate().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
+  renderPlugin().find((node) => node.props && node.props['data-config-group'] === 'runtime')?.props?.onClick?.();
+  renderPlugin().find((node) => node.props && node.props['data-config-subtab'] === 'components')?.props?.onClick?.();
 
   const sheetsOf = (nodes) => nodes.filter((node) => node.type === 'style').map((node) => String(node.props.children));
   const pluginSheet = sheetsOf(pluginTree).join('\n');
@@ -330,7 +338,8 @@ if (newmateSeat) {
 
 /* ------------------------------------------------------------- what the pages say --- */
 
-renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'companion-proactive')?.props?.onClick?.();
+renderPlugin().find((node) => node.props && node.props['data-config-group'] === 'companion')?.props?.onClick?.();
+renderPlugin().find((node) => node.props && node.props['data-config-subtab'] === 'companion-proactive')?.props?.onClick?.();
 const proactiveTree = renderPlugin();
 const switches = proactiveTree.filter((node) => classNameOf(node) === 'nmc-switch');
 check('the proactive sub-page renders its toggle as a switch', switches.length >= 1, 'switches: ' + switches.length);
@@ -339,7 +348,10 @@ check('the plugin page renders one row per component', rows.length === 6, 'rows:
 const pluginText = textOf(pluginTree);
 check('the rows name the components rather than module paths', ['Newmark Core', 'MemoryLab', 'ComputerUse', 'Agent API', 'NewMate', 'heartBeat'].every((name) => pluginText.includes(name)));
 check('the plugin page offers the one directed action into NewMate', pluginText.includes('NewMate 设置'));
-check('menu labels keep the domains the user reads', ['核心运行', '陪伴与互动', '通道与外观', '系统与更新', '组件管理', '准用模型', '主动陪伴', '静默时段', '工作区监控', '微信 ClawBot', '桌面助手', '版本管理'].every((name) => pluginText.includes(name)));
+const newmateText = textOf(newmateTree);
+check('menu labels keep the domains the user reads', ['核心运行', '陪伴与互动', '通道与外观', '系统与更新'].every((name) => pluginText.includes(name)) && ['核心运行', '陪伴与互动', '通道与外观', '系统与更新', '组件管理', '准用模型', '主动陪伴', '静默时段', '工作区监控', '微信 ClawBot', '桌面助手', '版本管理'].every((name) => newmateText.includes(name)));
+renderPlugin().find((node) => node.props && node.props['data-config-group'] === 'runtime')?.props?.onClick?.();
+renderPlugin().find((node) => node.props && node.props['data-config-subtab'] === 'components')?.props?.onClick?.();
 renderPlugin().find((node) => node.props && node.props['data-config-nav'] === 'components')?.props?.onClick?.();
 check('no format component threw while the pages rendered', true);
 

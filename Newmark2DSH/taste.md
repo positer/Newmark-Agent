@@ -2079,3 +2079,33 @@ README.md 是面向首次访问者的 GitHub 产品首页。后续更新必须�
 - **监控日志保留时间序列。** `monitor-release.ps1` 每8秒记录 npm latest 与 gh run；起点 latest0.3.124/run in_progress，14:48:29.722 首次0.3.125，14:48:43 run completed/success，14:48:47.846 SUCCESS。官方 metadata/tarball/解包哈希与 Actions jobs JSON 全归档；官方 tarball SHA256 D0D238…、bytes1593509，SHA1=shasum、SHA512=integrity；15关键文件三处LF哈希相等。
 - **profile registry恢复验收三件套：依赖/锁/实际解析。** before file归档tgz→after固定0.3.125，pnpm install exit0；lock importer/integrity与官方一致；pnpm list resolved=https registry URL、path `.pnpm/newmark2dsh@0.3.125`；安装15关键文件对官方解包LF哈希全等，重启后再比一次。
 - **重启后再次剥 YAML 引号是稳定复现，发布后同样要修。** 系统 pnpm install 后保留引号，DSH重启后六条裸写；恢复raw/requoted并核对最终 after hash。重启后 plugin_manager bundle source=`newmark2dsh@0.3.125`（非file）三行active；newmate watch runs2489/lastRunAt14:52:09.301晚于boot14:51:46，brief7、Agent API/MemoryLab/workspace RAG只读成功，errors mtime未变。
+
+## 2026-12-24 · DSH 0.4 配置页画幅、容器重排与真实渲染门禁（Newmark2DSH 0.3.126）
+
+- **先读宿主实际布局，再改页面宽度。** DSH 0.4 Unified 插件详情的桌面主列是 `minmax(0,1fr) 260px` 加 `gap:32px 64px`、详情最大960px；插件配置 slot 位于 rail 旁的 main 里，所以拿到约636px，不是旧版约905px。详情自身 ≤740px 时 rail 折叠、可用列重新变宽。不要假设浏览器窗口宽=插件可用宽；也不要只看标题里是否出现“新版”就套旧截图。旧 npm 包与安装态 ASAR 源码可并存取证（本次旧0.3.0-rc.5、新0.4.0-alpha.1）。
+- **嵌入式配置页用容器查询决定排布。** `.nmc-page`自己声明 `container:nmc-page / inline-size`；自己的gap/padding用普通规则，容器内只能查询后代，不能查询容器自身。本次阈值：组件列表默认单列、页宽≥550px两列；域摘要≥600px才显示；内联字段≤520px堆叠；插件 hero≤540px纵排；最小域条≤340px 2×2、副标题降到11px令牌避免 widow。不得退回 `@media(max-width:...)` 猜画幅。`col widths`呈现以真实渲染读回为准，并在门禁中锁定阈值。
+- **同一目录允许适配不同挂载的 chrome，控件/业务不能复制。** 插件挂载已经是宿主 hero 与 tabs 下的内嵌工作区：用轻量页眉 + 四域横向切换条 + 舞台子标签；不再造第二套垂直叶栏。NewMate 挂载空间独立，保留完整 masthead + aria-expanded 两级垂直 rail。共享 `CONFIG_MENU/CONFIG_SECTIONS` 与 `selectItem/lastInGroup`，用 `mount==='plugin'` 的呈现开关和 `data-nmc-mount`；域按钮在 strip 下不输出 tree 语义的 aria-expanded。若只 CSS 隐藏旧叶栏，DOM/读屏仍多一份重复导航，不算完整重排。
+- **窄卡片不要用 auto-placement 猜第四个子元素的位置。** 行组件把 action 包入 `.nmc-row-action` 并给显式 `grid-area`；首行 `dot name state action`、role/note 跨列占满，名字保持单行、动作/状态top对齐。列表断点是最小可用宽度验证出来的，不是 auto-fit 或凭感觉：主列636/618→两列313/304px可读，559→274.6px仍可读，低于550改单列；旧固定双列在636主列因嵌套侧栏实际每列仅191px。
+- **视觉打磨只能骑宿主令牌。** 圆角/间距/轻内高光、开启开关的成功色淡底（`color-mix`用 `--dsw-alias-state-success-primary` 与 theme token）、hover/focus、min-height34控件、`text-wrap:pretty`均在 `.nmc-`命名空间内；无字面颜色、无`!important`。给旧规则替换时核对仍存在的运行时规则：本次重构误删 `.nmc-card .newmate-size-control` 的 scoped覆盖，滑块退回260px/padding12；真实DOM量到后恢复并有意限宽480px。样式门禁要同时查源码与计算几何。
+- **视觉属性要有真实 DOM 门禁，且区分夹具与 live。** `verify-config-layout.mjs` 用真实 `client.js`+ReactDOM+headless Edge，在从安装源码转录的宿主画幅里测 page==main、导航条宽高、列数、行宽高、子项边界包含、状态/动作对齐、slider尺寸、双主题、所有标签与记忆恢复。夹具的宿主 chrome/后端端点不是运行中的 DSH，报告须写 `actual_dsh_container:false`；截图不能冒称live截图。`newmark-core-client`/`config-format`/`bilingual-locale` 等VM门禁也需把插件导航改走域+子标签，NewMate rail测试保持原路径。
+- **CUA `APP_ACCESS_TIMED_OUT` 不是可重试的普通失败。** 未获授权时不重试 `getApp`、不改用其他GUI工具绕过；改走无需桌面的可复现实渲染并明确证据边界。发布/安装仍与实现分开：本轮只到0.3.126源码与候选tgz，profile仍官方0.3.125，未擅自publish或把依赖切回file tgz。
+- **文档与门禁变更也是代码变更。** `@container` 是条件规则，样式审计的重复定义扫描必须像 `@media` 一样整块剥离；否则会把容器条件内的合法覆盖误报为重复，或把at-rule当未命名选择器。更新测试时保持其意图（两挂载同目录、英文本地化、窄幅无溢出）并把断言移到新的真实呈现上，不能简单删检查。
+- **总门禁有红项就原样写红项。** 本轮全量 `verify-newmark-core.mjs` 240绿/1红/1skip，红为无关本页面的原生 `cu sweep gate` 环境注入；没有前基线就不能替它辩解成“既存”，只写子门禁、数字、边界与未验证范围；配置页自己的345+相关门禁绿不吞掉总套件exit1。
+
+## 2026-12-24 · DSH 原生自动续跑优先与 heartBeat 仲裁（Newmark2DSH 0.3.127）
+
+- **先读宿主实际启用的原生恢复，不要另造第二套自动续跑。** DSH 0.4 alpha1 已带 `@deepseek-ai/dsh-session-auto-resume`（plugin_manager list_bundles enabled,row session-auto-resume），Host service `ctx.get('sessionAutoResume')`。原生watch view是每boot本轮恢复所有权的权威证据；接入只调用公开 `watch(signal)`/`decide({resume,dismiss})`，不碰其private方法或storage domain。policy默认resume，需手动让用户在恢复卡选择时在profile patch设 `policy:ask, unsettledPolicy:ask`；配置属于宿主；只记录已写入的配置和可观察的重新加载证据，不宣称读到了内存中的运行值。
+- **优先级=不并发重复推理请求，不是把heartbeat彻底删除。** 原生已 `queued/resuming/resumed/failed` 或手动撤消的session，heartbeat将已登记任务退役到 `nativeAutoResume.delegated`并停止直投；原生缺服务或policy off无所有权项时才legacy直投。`awaiting-decision` 只有存在heartbeat持久登记才调用原生decide resume；无登记保持手动。decide失败保留任务defer，禁止降级再直投造成双触发。
+- **候选消失不是无主。** watch需要保留每boot `history` 和 `removedAt`墓碑：手动dismiss/被别的turn接管后session会从items消失，若只看当前items会把它当unowned再自动直投，绕过用户手动选择。终态failed可记移交失败但不能复活；`SESSION_AUTO_RESUME_UNFLUSHED`仍是resumed不可重投。
+- **只消费上一boot的续跑，当前boot的未来任务不碰。** 退役条件与服务同款：`status==='armed' && restartPid!==pid`（或adoption正常armed）；当前pid给未来重启的armed任务绝不能因当前原生view里正好有同session条目而被吞。receipt更新无变化不写盘。
+- **自主工具必须独立于执行宿主且不需要human source。** 全部七个heartBeat工具声明`host:'independent'`；requester自动登记，原生接管就由原生API续跑，空闲/无原生才直投。goal re-arm要让路：awaiting-decision保持disarmed且延长窗口，手动撤消或原生failed记skip，queued/resuming/resumed才按原快照ref重武装；撤销报告关闭的resumed不误当dismiss。
+- **测试真实API契约而非自己想象的API。** fake逐义实现watch异步流+sync decide，覆盖queued/resuming/resumed/failed/removed、policy off、调用抛错；另用真实createHeartBeat globalRestart→新pid boot验证自主requester移交。明确这是契约fixture，不称本轮实际重启过Host。若改了live profile策略，只写有备份的最小patch并记录进程/storage mtime证据，不冒称已安装未发布的候选。
+
+## 2026-12-24 · 安装后真机debug：可选Cordis服务的访问代理与发现宽限（Newmark2DSH 0.3.128）
+
+- **可选服务只走 `ctx.get(name)` 且必须undefined检查。** 未把服务列进硬`inject`时，直接读 `ctx.sessionAutoResume` 会抛 `cannot get property "sessionAutoResume" without inject`；DSH Service inspector明示optional access=`ctx.get("sessionAutoResume")`,requiresUndefinedCheck:true。try/catch安全getter + 可选服务，不把原生变硬依赖。
+- **不要用 `ctx.get`返回对象的引用身份判断服务重载。** Cordis访问代理可能每次新对象；仅凭`current!==service`会每tick abort/重置watch，使真实服务已resume但heartbeat任务永远未委派。bridge保留已attached的stream/history/requested直到watch出错或stop；重连才重新看service，回归必须用“每次返回新代理对象”的fake。
+- **可选服务可能晚于插件mount，absent早于init不是legacy。** 真实插件传有界30s发现宽限，期间暂缓直投和goal重武装；服务出现正常仲裁，超时仍无服务才旧直投。默认0保持独立legacy测试语义；native gate46包含晚到handoff/超时fallback。
+- **安装成功不等于live生效；真机必须看持久回执和真实原生state。** 0.3.127 local install一次成功且156/156文件相同，但live只有errors两条getter失败、task仍armed、delegated空、native已resumed，证明fixture漏掉真实代理身份/初始化行为。修后0.3.128 live证据：runtime config探针ask/ask；native activity requested含本会话、decisions恰1条by heartbeat-registration、delegated receipt=session-auto-resume/resumed、tasks=[]、无新errors；原生storage/SDK同run resumed。不要只凭收到接续消息就宣称是heartbeat续跑，可能是原生自行恢复；必须区分decisions、delegated与direct receipts。
+- **debug-only instrumentation要可撤回且保留证据。** 仅对安装副本包getter写策略探针，归档原始hash/插桩hash/输出；诊断后从候选解包恢复installed文件，重新156/156 SHA一致。不能把插桩当发布物或忘记还原。新真机bug必须补进可重复的fake回归。
+- **失败根因未确定时只陈述证据边界。** 首轮原生已resumed可能是旧桥某次成功decide也可能是原生自行恢复，除非有当时decisions/config探针不能断言；最终修复run的探针+decisions/delegated链才作为确定live结论。
